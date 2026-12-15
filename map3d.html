@@ -152,8 +152,8 @@
          color: var(--gold-hi); font: 500 10px var(--body); letter-spacing: .22em; text-transform: uppercase; text-decoration: none; cursor: pointer; }
   .hud .x { position: absolute; right: 10px; top: 8px; width: 28px; height: 28px; border: 0; background: none; color: var(--gold); font-size: 20px; cursor: pointer; }
   .tool[hidden] { display: none; }
-  .home-tip { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #f5d061 !important; font: 500 12px var(--body); letter-spacing: .28em;
-              text-shadow: 0 0 6px #000, 0 0 12px #000; }
+  .home-tip { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #FF6B00 !important; font: 500 12px var(--body); letter-spacing: .28em;
+              text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 8px #000; }
   .home-tip::before { display: none; }
 
   @media (max-width: 820px) {
@@ -495,9 +495,9 @@
       map.addLayer({id: 'home-dot', type: 'circle', source: 'home',
         paint: {'circle-radius': rad(5, 7, 9, 11), 'circle-color': '#fff6d8', 'circle-stroke-color': GOLD, 'circle-stroke-width': 3, 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
       map.addLayer({id: 'home-label', type: 'symbol', source: 'home',
-        layout: {'text-field': 'TRUMP RESIDENCY', 'text-font': FONT, 'text-size': 13, 'text-letter-spacing': .28, 'text-anchor': 'bottom', 'text-offset': [0, -1],
+        layout: {'text-field': 'TRUMP RESIDENCY', 'text-font': FONT, 'text-size': 13, 'text-letter-spacing': .28, 'text-anchor': 'bottom', 'text-offset': [0, -3.5],
                  'text-allow-overlap': true, 'text-ignore-placement': true},
-        paint: {'text-color': GOLD_HI, 'text-halo-color': '#0a0a0a', 'text-halo-width': 2.2, 'text-translate-anchor': 'viewport', 'text-translate': [0, 0]}});
+        paint: {'text-color': '#FF6B00', 'text-halo-color': '#000000', 'text-halo-width': 2, 'text-translate-anchor': 'viewport', 'text-translate': [0, 0]}});
       liftLabel();
     });
 
@@ -508,13 +508,13 @@
       let dx = 0, dy = 0;
       if (!flat) {
         try {
-          const M = map.transform.customLayerMatrix(), m0 = maplibregl.MercatorCoordinate.fromLngLat(HOME, 0), m1 = maplibregl.MercatorCoordinate.fromLngLat(HOME, TOWER_H + 6);
+          const M = map.transform.customLayerMatrix(), m0 = maplibregl.MercatorCoordinate.fromLngLat(HOME, 0), m1 = maplibregl.MercatorCoordinate.fromLngLat(HOME, TOWER_H + 14);
           const cv = map.getCanvas(), pr = m => { const x = M[0]*m.x + M[4]*m.y + M[8]*m.z + M[12], y = M[1]*m.x + M[5]*m.y + M[9]*m.z + M[13], w = M[3]*m.x + M[7]*m.y + M[11]*m.z + M[15];
             return [(x / w + 1) / 2 * cv.clientWidth, (1 - y / w) / 2 * cv.clientHeight]; };
           const a = pr(m0), b = pr(m1); dx = b[0] - a[0]; dy = b[1] - a[1];
           if (!isFinite(dx) || !isFinite(dy)) throw 0;
         } catch (e) {
-          dx = 0; dy = -(TOWER_H + 6) * 512 * 2 ** map.getZoom() / (40075016.686 * Math.cos(HOME[1] * R)) * Math.sin(map.getPitch() * R);
+          dx = 0; dy = -(TOWER_H + 14) * 512 * 2 ** map.getZoom() / (40075016.686 * Math.cos(HOME[1] * R)) * Math.sin(map.getPitch() * R);
         }
       }
       if (Math.abs(dx - lastLift[0]) > .5 || Math.abs(dy - lastLift[1]) > .5) { lastLift = [dx, dy]; map.setPaintProperty('home-label', 'text-translate', lastLift); }
