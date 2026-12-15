@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neighbourhood · Seven Bungalows, Andheri West</title>
+<!-- 100% free: Leaflet (open source) + CARTO Dark Matter tiles + OSRM public router. No API key, no billing. -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;1,6..96,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --black: #0b0b0b; --side: #0d0d0d; --line: rgba(212,175,55,.18);
+    --gold: #d4af37; --gold-hi: #f0d78c; --ink: #f3eee2; --muted: rgba(243,238,226,.6);
+    --display: 'Bodoni Moda', Georgia, serif; --body: Jost, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; height: 100%; background: var(--black); color: var(--ink); font: 300 15px/1.5 var(--body); overflow: hidden; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  .app { display: flex; height: 100vh; height: 100dvh; }
+
+  /* ---------- left sidebar (35%) ---------- */
+  aside { flex: 0 0 35%; max-width: 520px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 40px 34px 24px; position: relative; z-index: 2; }
+  .kick { font-size: 11px; letter-spacing: .34em; text-transform: uppercase; color: var(--gold); }
+  h1 { font: 400 clamp(30px, 3vw, 44px)/1.06 var(--display); margin: 14px 0 6px; }
+  h1 em { color: var(--gold-hi); }
+  .sub { color: var(--muted); margin: 0 0 22px; font-size: 14px; }
+
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .pills button { height: 34px; padding: 0 15px; border-radius: 999px; border: 1px solid rgba(212,175,55,.4); background: none; color: var(--muted);
+                  font: 500 10px var(--body); letter-spacing: .22em; text-transform: uppercase; cursor: pointer; transition: background .3s, color .3s, border-color .3s; }
+  .pills button:hover { color: var(--ink); border-color: var(--gold); }
+  .pills button[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: #0b0b0b; }
+  .pills button:focus-visible, .list button:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+
+  .list { list-style: none; margin: 0; padding: 0 6px 0 0; overflow-y: auto; flex: 1; border-top: 1px solid var(--line);
+          scrollbar-width: thin; scrollbar-color: rgba(212,175,55,.4) transparent; }
+  .list li { border-bottom: 1px solid rgba(255,255,255,.06); }
+  .list li[hidden] { display: none; }
+  .list button { width: 100%; display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 14px; padding: 14px 4px; background: none; border: 0;
+                 color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: color .25s, background .25s; }
+  .list button::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--gold); transition: background .25s, box-shadow .25s; }
+  .list button:hover { color: var(--gold-hi); }
+  .list button.on { color: var(--gold-hi); background: linear-gradient(90deg, rgba(212,175,55,.08), transparent); }
+  .list button.on::before { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+  .list .n { font-size: 15px; }
+  .list .c { display: block; font-size: 9.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--gold); margin-top: 2px; }
+  .list .d { font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .foot { padding-top: 14px; font-size: 11px; color: rgba(243,238,226,.35); }
+
+  /* ---------- right map (65%) ---------- */
+  main { flex: 1; position: relative; }
+  #map { position: absolute; inset: 0; background: var(--black); }
+  .leaflet-container { background: var(--black) !important; font-family: var(--body); outline: 0; }
+  /* black & gold everywhere: the filter sits on the tile pane, so every tile at every zoom (and every world copy) gets it; markers and lines are not touched */
+  .leaflet-tile-pane { filter: sepia(1) saturate(2.6) hue-rotate(-6deg) brightness(.95) contrast(1.18); }
+  .leaflet-tile { background: var(--black); }
+  .leaflet-control-zoom a { background: rgba(13,13,13,.9) !important; color: var(--gold) !important; border-color: rgba(212,175,55,.35) !important; }
+  .leaflet-control-zoom a:hover { background: var(--gold) !important; color: #0b0b0b !important; }
+  .leaflet-control-attribution { background: rgba(11,11,11,.75) !important; color: rgba(243,238,226,.45) !important; font-size: 10px; }
+  .leaflet-control-attribution a { color: var(--gold) !important; }
+  .vignette { position: absolute; inset: 0; pointer-events: none; z-index: 400; box-shadow: inset 0 0 140px rgba(0,0,0,.85); }
+
+  /* main property pin */
+  .home-pin { position: relative; }
+  .home-pin i { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c4, var(--gold) 45%, #8a6d1c); box-shadow: 0 0 18px var(--gold), 0 0 40px rgba(212,175,55,.6); border: 2px solid #0b0b0b; }
+  .home-pin b { position: absolute; inset: -16px; border-radius: 50%; border: 1px solid var(--gold); animation: pulse 2.4s ease-out infinite; }
+  .home-pin b + b { animation-delay: 1.2s; }
+  .home-pin span { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); white-space: nowrap; font: 500 11px var(--body); letter-spacing: .3em; text-transform: uppercase; color: var(--gold-hi); text-shadow: 0 0 8px #000, 0 0 14px #000; }
+  @keyframes pulse { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+
+  /* landmark pins */
+  .lm-pin i { position: absolute; inset: 3px; border-radius: 50%; background: #0b0b0b; border: 2px solid var(--gold); box-shadow: 0 0 8px rgba(212,175,55,.55); transition: transform .3s, background .3s; }
+  .lm-pin i::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--gold); }
+  .lm-pin:hover i { transform: scale(1.25); }
+  .lm-pin.on i { transform: scale(1.5); background: var(--gold); box-shadow: 0 0 16px var(--gold), 0 0 34px rgba(212,175,55,.7); }
+  .lm-pin.on i::after { background: #fff3c4; }
+
+  /* radius labels */
+  .ring-label { color: var(--gold); font: 500 10px var(--body); letter-spacing: .24em; text-transform: uppercase; text-shadow: 0 0 6px #000, 0 0 10px #000; text-align: center; white-space: nowrap; }
+
+  /* animated glowing route */
+  .route-glow { stroke: var(--gold); stroke-opacity: .28; filter: blur(3px); }
+  .route { stroke: var(--gold-hi); stroke-dasharray: 10 9; animation: flow 1s linear infinite; filter: drop-shadow(0 0 4px var(--gold)); }
+  @keyframes flow { to { stroke-dashoffset: -19; } }
+
+  /* popup */
+  .gold-pop .leaflet-popup-content-wrapper { background: rgba(13,13,13,.95); color: var(--ink); border: 1px solid var(--gold); border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.7); }
+  .gold-pop .leaflet-popup-tip { background: var(--gold); }
+  .gold-pop .leaflet-popup-content { margin: 14px 18px; font: 300 13px/1.5 var(--body); }
+  .gold-pop .leaflet-popup-close-button { color: var(--gold) !important; }
+  .pop small { display: block; font-size: 9.5px; letter-spacing: .24em; text-transform: uppercase; color: var(--gold); }
+  .pop b { display: block; font: 400 19px/1.2 var(--display); margin: 3px 0 6px; }
+  .pop .r { color: var(--muted); }
+  .pop a { display: inline-block; margin-top: 8px; color: var(--gold-hi); font-size: 10px; letter-spacing: .22em; text-transform: uppercase; text-decoration: none; border-bottom: 1px solid rgba(240,215,140,.5); }
+
+  /* ---------- mobile: map on top, list below ---------- */
+  @media (max-width: 820px) {
+    .app { flex-direction: column-reverse; }
+    aside { flex: 0 0 52%; max-width: none; padding: 22px 18px 12px; border-right: 0; border-top: 1px solid var(--line); }
+    h1 { font-size: 28px; margin-top: 8px; } .sub { display: none; }
+    .pills { gap: 6px; margin-bottom: 10px; } .pills button { height: 30px; padding: 0 11px; }
+    main { flex: 1; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <span class="kick">Location</span>
+    <h1>Seven Bungalows, <em>Andheri West</em></h1>
+    <p class="sub">Close to the sea, the metro and the city. Pick a place to see the way there.</p>
+    <div class="pills" id="pills" role="group" aria-label="Filter by category"></div>
+    <ul class="list" id="list"></ul>
+    <div class="foot">Distances are straight-line; road distance shows on the map.</div>
+  </aside>
+  <main>
+    <div id="map" role="region" aria-label="Neighbourhood map"></div>
+    <div class="vignette"></div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+{
+  // ---------------- data ----------------
+  const HOME = {name: 'Trump Residency', ll: [19.1294452, 72.8176232]};
+  const CATS = ['ALL', 'CONNECTIVITY', 'EDUCATION', 'HEALTH', 'LEISURE'];
+  const PLACES = [
+    {name: 'Versova Metro Station',              cat: 'CONNECTIVITY', ll: [19.13025, 72.82138]},
+    {name: 'Seven Bungalows Bus Depot',          cat: 'CONNECTIVITY', ll: [19.13093, 72.81994]},
+    {name: 'Versova–Bandra Sea Link, Coastal Road', cat: 'CONNECTIVITY', ll: [19.12550, 72.81860]},
+    {name: "St. Mary's High School",             cat: 'EDUCATION',    ll: [19.13532, 72.82069]},
+    {name: 'Rajiv Gandhi Institute of Technology', cat: 'EDUCATION',  ll: [19.12139, 72.82390]},
+    {name: "Bhavan's College",                   cat: 'EDUCATION',    ll: [19.12544, 72.83605]},
+    {name: 'Kokilaben Dhirubhai Ambani Hospital', cat: 'HEALTH',      ll: [19.13180, 72.82570]},
+    {name: 'Thunga Hospital',                    cat: 'HEALTH',       ll: [19.12115, 72.82697]},
+    {name: 'Saket Maternity & Nursing Home',     cat: 'HEALTH',       ll: [19.13521, 72.81406]},
+    {name: 'Versova Beach',                      cat: 'LEISURE',      ll: [19.13050, 72.81380]},
+    {name: 'Nana Nani Park',                     cat: 'LEISURE',      ll: [19.12766, 72.81856]},
+    {name: 'Crystal Point Mall',                 cat: 'LEISURE',      ll: [19.13080, 72.83080]},
+    {name: 'DMart',                              cat: 'LEISURE',      ll: [19.13630, 72.81062]},
+  ];
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmt = m => m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(1) + ' km';
+  const mob = () => innerWidth <= 820;
+
+  // ---------------- map ----------------
+  const map = L.map('map', {zoomControl: false, minZoom: 2, maxZoom: 19, worldCopyJump: true, zoomSnap: .25, wheelPxPerZoomLevel: 90})
+    .setView(HOME.ll, 15);
+  L.control.zoom({position: 'bottomright'}).addTo(map);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    subdomains: 'abcd', maxZoom: 20,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
+  }).addTo(map);
+  map.attributionControl.setPrefix(false);
+  PLACES.forEach(p => p.d = map.distance(HOME.ll, p.ll));
+  PLACES.sort((a, b) => a.d - b.d);
+
+  // radius circles + labels
+  [500, 1000].forEach(r => {
+    L.circle(HOME.ll, {radius: r, color: '#d4af37', weight: 1.2, opacity: .7, dashArray: '3 9', fill: r === 500, fillColor: '#d4af37', fillOpacity: .035, interactive: false}).addTo(map);
+    L.marker([HOME.ll[0] + r / 111320, HOME.ll[1]], {interactive: false, keyboard: false,
+      icon: L.divIcon({className: 'ring-label', html: r < 1000 ? r + ' m' : r / 1000 + ' km', iconSize: [60, 14], iconAnchor: [30, 18]})}).addTo(map);
+  });
+
+  // main property
+  L.marker(HOME.ll, {zIndexOffset: 1000, keyboard: false, title: HOME.name,
+    icon: L.divIcon({className: 'home-pin', html: '<b></b><b></b><i></i><span>Trump Residency</span>', iconSize: [26, 26], iconAnchor: [13, 13]})}).addTo(map);
+
+  // landmark pins
+  const pinGroup = L.layerGroup().addTo(map);
+  PLACES.forEach((p, i) => {
+    p.marker = L.marker(p.ll, {title: p.name, riseOnHover: true,
+      icon: L.divIcon({className: 'lm-pin', html: '<i></i>', iconSize: [22, 22], iconAnchor: [11, 11], popupAnchor: [0, -12]})});
+    p.marker.bindPopup('', {className: 'gold-pop', closeButton: true, autoPan: false, offset: [0, -2]});
+    p.marker.on('click', () => select(i));
+    p.marker.addTo(pinGroup);
+  });
+
+  // ---------------- sidebar ----------------
+  const pills = document.getElementById('pills'), list = document.getElementById('list');
+  pills.innerHTML = CATS.map((c, i) => `<button type="button" data-c="${c}" aria-pressed="${i === 0}">${c}</button>`).join('');
+  list.innerHTML = PLACES.map((p, i) => `<li data-c="${p.cat}"><button type="button" data-i="${i}"><span><span class="n">${esc(p.name)}</span><span class="c">${p.cat}</span></span><span class="d">${fmt(p.d)}</span></button></li>`).join('');
+
+  let cat = 'ALL';
+  pills.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    cat = b.dataset.c;
+    pills.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    const shown = [];
+    PLACES.forEach((p, i) => {
+      const on = cat === 'ALL' || p.cat === cat;
+      list.children[i].hidden = !on;
+      if (on) { pinGroup.addLayer(p.marker); shown.push(p.ll); } else pinGroup.removeLayer(p.marker);
+    });
+    if (sel !== null && !(cat === 'ALL' || PLACES[sel].cat === cat)) clear();
+    map.flyToBounds(L.latLngBounds([HOME.ll, ...shown]), {...pad(), duration: 1.1, maxZoom: 16});
+  });
+  list.addEventListener('click', e => { const b = e.target.closest('button'); if (b) select(+b.dataset.i); });
+
+  // ---------------- selection: fly, route, highlight, popup ----------------
+  let sel = null, routeLayer = null, req = 0;
+  const pad = () => mob() ? {paddingTopLeft: [40, 70], paddingBottomRight: [40, 50]} : {paddingTopLeft: [90, 90], paddingBottomRight: [90, 90]};
+
+  function clear(){
+    req++; sel = null;
+    if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+    map.closePopup();
+    PLACES.forEach(p => p.marker.getElement()?.classList.remove('on'));
+    list.querySelectorAll('button.on').forEach(b => b.classList.remove('on'));
+  }
+
+  function select(i){
+    const p = PLACES[i], my = ++req;
+    clear(); req = my; sel = i;
+    list.querySelector(`[data-i="${i}"]`)?.classList.add('on');
+    list.querySelector(`[data-i="${i}"]`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    p.marker.getElement()?.classList.add('on');
+
+    // a) fly so the property and the place both fit
+    map.flyToBounds(L.latLngBounds([HOME.ll, p.ll]), {...pad(), duration: 1.3, maxZoom: 17});
+
+    const popup = road => `<div class="pop"><small>${p.cat}</small><b>${esc(p.name)}</b><span class="r">${fmt(p.d)} straight${road ? ` · ${road}` : ''}</span><br>`
+      + `<a href="https://www.google.com/maps/dir/?api=1&origin=${HOME.ll}&destination=${p.ll}" target="_blank" rel="noopener">Directions ↗</a></div>`;
+
+    // b) route: real road route from the free OSRM router; a curved dashed line if it is slow or offline
+    const draw = latlngs => {
+      if (my !== req) return;
+      if (routeLayer) map.removeLayer(routeLayer);
+      routeLayer = L.layerGroup([
+        L.polyline(latlngs, {className: 'route-glow', weight: 9, interactive: false}),
+        L.polyline(latlngs, {className: 'route', weight: 3, interactive: false, lineCap: 'round'})
+      ]).addTo(map);
+    };
+    const curve = () => {
+      const [a, b] = [HOME.ll, p.ll], m = [(a[0] + b[0]) / 2 + (b[1] - a[1]) * .2, (a[1] + b[1]) / 2 - (b[0] - a[0]) * .2], pts = [];
+      for (let k = 0; k <= 48; k++) { const t = k / 48, u = 1 - t; pts.push([u*u*a[0] + 2*u*t*m[0] + t*t*b[0], u*u*a[1] + 2*u*t*m[1] + t*t*b[1]]); }
+      return pts;
+    };
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 5000);
+    let roadText = '';
+    const routed = fetch(`https://router.project-osrm.org/route/v1/driving/${HOME.ll[1]},${HOME.ll[0]};${p.ll[1]},${p.ll[0]}?overview=full&geometries=geojson`, {signal: ctl.signal})
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(j => { const rt = j.routes && j.routes[0]; if (!rt) throw 0;
+        roadText = `${fmt(rt.distance)} by road · ${Math.max(1, Math.round(rt.duration / 60))} min`;
+        return rt.geometry.coordinates.map(c => [c[1], c[0]]); })
+      .catch(() => curve())
+      .finally(() => clearTimeout(to));
+
+    // c) after the flight: draw the line, highlight, open the popup
+    let done = false;
+    const after = () => {
+      if (done || my !== req) return; done = true;
+      draw(curve());                            // instant line while the road route loads
+      p.marker.setPopupContent(popup('')).openPopup();
+      routed.then(ll => { if (my !== req) return; draw(ll); p.marker.setPopupContent(popup(roadText)); if (!p.marker.isPopupOpen()) p.marker.openPopup(); });
+    };
+    map.once('moveend', after); setTimeout(after, 1600);   // fallback if the view did not need to move
+  }
+
+  addEventListener('resize', () => map.invalidateSize());
+}
+</script>
+</body>
+</html>
