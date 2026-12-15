@@ -137,12 +137,12 @@
   .pop button.go:disabled { opacity: .6; cursor: default; }
 
   /* fixed glass info card (replaces floating popups) */
-  .hud { position: absolute; z-index: 4; left: 18px; top: 62px; width: min(340px, calc(100% - 36px)); padding: 16px 20px 15px 22px; border-radius: 14px;
+  .hud { position: absolute; z-index: 4; left: 18px; bottom: 34px; width: min(340px, calc(100% - 36px)); padding: 16px 20px 15px 22px; border-radius: 14px;
          background: rgba(16,13,8,.6); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
          border: 1px solid rgba(212,175,55,.45); box-shadow: 0 18px 50px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06);
          transition: opacity .35s, transform .35s; }
   .hud::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
-  .hud[hidden] { display: block; opacity: 0; transform: translateY(-8px); pointer-events: none; }
+  .hud[hidden] { display: block; opacity: 0; transform: translateY(8px); pointer-events: none; }
   .hud small { display: block; font-size: 9.5px; letter-spacing: .26em; text-transform: uppercase; color: var(--gold); }
   .hud b { display: block; font: 400 21px/1.2 var(--display); margin: 4px 24px 10px 0; color: var(--ink); }
   .hud .meta { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -163,7 +163,7 @@
     .pills { gap: 6px; margin-bottom: 10px; } .pills button { height: 30px; padding: 0 11px; }
     .tools { top: 12px; right: 12px; }
     .nav3d { right: 10px; bottom: 26px; grid-template-columns: repeat(3, 36px); gap: 5px; } .nav3d button { width: 36px; height: 36px; border-radius: 10px; }
-    .hint { display: none; } .hud { left: 10px; top: 56px; width: calc(100% - 20px); padding: 12px 16px 12px 18px; } .hud b { font-size: 18px; }
+    .hint { display: none; } .hud { left: 10px; bottom: 24px; width: calc(100% - 150px); padding: 12px 16px 12px 18px; } .hud b { font-size: 18px; }
     .tools { flex-wrap: wrap; justify-content: flex-end; max-width: 70%; } .tool { height: 40px; padding: 0 14px; } .mode { top: 64px; left: 12px; }
   }
 </style>
