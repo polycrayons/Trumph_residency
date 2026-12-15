@@ -136,6 +136,26 @@
                    font: 500 10px var(--body); letter-spacing: .22em; text-transform: uppercase; cursor: pointer; }
   .pop button.go:disabled { opacity: .6; cursor: default; }
 
+  /* fixed glass info card (replaces floating popups) */
+  .hud { position: absolute; z-index: 4; left: 18px; top: 62px; width: min(340px, calc(100% - 36px)); padding: 16px 20px 15px 22px; border-radius: 14px;
+         background: rgba(16,13,8,.6); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+         border: 1px solid rgba(212,175,55,.45); box-shadow: 0 18px 50px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06);
+         transition: opacity .35s, transform .35s; }
+  .hud::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .hud[hidden] { display: block; opacity: 0; transform: translateY(-8px); pointer-events: none; }
+  .hud small { display: block; font-size: 9.5px; letter-spacing: .26em; text-transform: uppercase; color: var(--gold); }
+  .hud b { display: block; font: 400 21px/1.2 var(--display); margin: 4px 24px 10px 0; color: var(--ink); }
+  .hud .meta { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hud .meta span { font-size: 11.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(212,175,55,.3); color: var(--muted); }
+  .hud .meta span:nth-child(2), .hud .meta span:nth-child(3) { border-color: var(--accent); color: var(--ink); }
+  .hud a, .hud .go { display: inline-block; margin: 12px 16px 0 0; padding: 0 0 2px; background: none; border: 0; border-bottom: 1px solid rgba(240,215,140,.5);
+         color: var(--gold-hi); font: 500 10px var(--body); letter-spacing: .22em; text-transform: uppercase; text-decoration: none; cursor: pointer; }
+  .hud .x { position: absolute; right: 10px; top: 8px; width: 28px; height: 28px; border: 0; background: none; color: var(--gold); font-size: 20px; cursor: pointer; }
+  .tool[hidden] { display: none; }
+  .home-tip { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #f5d061 !important; font: 500 12px var(--body); letter-spacing: .28em;
+              text-shadow: 0 0 6px #000, 0 0 12px #000; }
+  .home-tip::before { display: none; }
+
   @media (max-width: 820px) {
     .app { flex-direction: column-reverse; }
     aside { flex: 0 0 50%; max-width: none; padding: 20px 18px 10px; border-right: 0; border-top: 1px solid var(--line); }
@@ -143,7 +163,8 @@
     .pills { gap: 6px; margin-bottom: 10px; } .pills button { height: 30px; padding: 0 11px; }
     .tools { top: 12px; right: 12px; }
     .nav3d { right: 10px; bottom: 26px; grid-template-columns: repeat(3, 36px); gap: 5px; } .nav3d button { width: 36px; height: 36px; border-radius: 10px; }
-    .hint { display: none; } .tool { height: 40px; padding: 0 14px; } .mode { top: 64px; left: 12px; }
+    .hint { display: none; } .hud { left: 10px; top: 56px; width: calc(100% - 20px); padding: 12px 16px 12px 18px; } .hud b { font-size: 18px; }
+    .tools { flex-wrap: wrap; justify-content: flex-end; max-width: 70%; } .tool { height: 40px; padding: 0 14px; } .mode { top: 64px; left: 12px; }
   }
 </style>
 </head>
@@ -155,7 +176,7 @@
     <p class="sub">Close to the sea, the metro and the city. Pick a place to fly there.</p>
     <div class="pills" id="pills" role="group" aria-label="Filter by category"></div>
     <ul class="list" id="list"></ul>
-    <div class="foot">Straight-line distances; the real road route shows on the map. Click any building for its details.</div>
+    <div class="foot">Straight-line distances; the real road route shows on the map. Click a pin, the tower or any building for details.</div>
   </aside>
   <main>
     <div id="map" role="region" aria-label="Neighbourhood map"></div>
@@ -165,6 +186,7 @@
     <div class="tools">
       <button class="tool" type="button" id="orbit" aria-pressed="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg>360° Orbit</button>
+      <button class="tool" type="button" id="view" hidden>2D view</button>
       <button class="tool" type="button" id="reset">Home</button>
       <button class="tool" type="button" id="accent" title="Switch route colour: green / orange" aria-label="Switch route colour"><span class="swatch"></span>Route</button>
     </div>
@@ -178,31 +200,41 @@
       <span class="ph"></span>
       <button type="button" data-a="tiltDown" title="Tilt down: flatter" aria-label="Tilt down, flatter"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     </div>
-    <div class="hint" id="hint" hidden>Drag to move · Right-drag or Ctrl + drag to tilt &amp; rotate · Click any building</div>
+    <div class="hud" id="hud" hidden aria-live="polite"></div>
+    <div class="hint" id="hint" hidden>Drag to move · Right-drag or Ctrl + drag to tilt &amp; rotate · Click a pin or any building</div>
   </main>
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 {
-  // ================= data =================
-  const HOME = [72.8170, 19.1291];   // [lng, lat]
+  // ======================================================================
+  //  ONE master data set, used by 3D, the 2D toggle, the orbit and the
+  //  fallback map. Every coordinate is [longitude, latitude].
+  // ======================================================================
+  const HOME = [72.8170, 19.1291];               // TRUMP RESIDENCY
+  const TOWER_H = 95;                            // 28 storeys
   const CATS = ['ALL', 'CONNECTIVITY', 'EDUCATION', 'HEALTH', 'LEISURE'];
   const PLACES = [
-    {name: 'Nana Nani Park',                        cat: 'LEISURE',      ll: [72.8168, 19.1286], list: '220 m'},
-    {name: 'Seven Bungalows Bus Depot',             cat: 'CONNECTIVITY', ll: [72.8198, 19.1312], list: '290 m'},
-    {name: 'Versova Metro Station',                 cat: 'CONNECTIVITY', ll: [72.8214, 19.1306], list: '400 m'},
-    {name: 'Versova Beach',                         cat: 'LEISURE',      ll: [72.8136, 19.1264], list: '420 m'},
-    {name: 'Versova–Bandra Sea Link, Coastal Road', cat: 'CONNECTIVITY', ll: [72.8128, 19.1248], list: '450 m'},
-    {name: "St. Mary's High School",                cat: 'EDUCATION',    ll: [72.8208, 19.1356], list: '730 m'},
-    {name: 'Saket Maternity & Nursing Home',        cat: 'HEALTH',       ll: [72.8184, 19.1335], list: '740 m'},
-    {name: 'Kokilaben Dhirubhai Ambani Hospital',   cat: 'HEALTH',       ll: [72.8244, 19.1316], list: '890 m'},
-    {name: 'DMart',                                 cat: 'LEISURE',      ll: [72.8278, 19.1280], list: '1.1 km'},
-    {name: 'Rajiv Gandhi Institute of Technology',  cat: 'EDUCATION',    ll: [72.82390, 19.12139], list: '1.1 km'},
-    {name: 'Thunga Hospital',                       cat: 'HEALTH',       ll: [72.82697, 19.12115], list: '1.3 km'},
-    {name: 'Crystal Point Mall',                    cat: 'LEISURE',      ll: [72.83080, 19.13080], list: '1.4 km'},
-    {name: "Bhavan's College",                      cat: 'EDUCATION',    ll: [72.83605, 19.12544], list: '2.0 km'},
+    {id: 'p0',  name: 'Nana Nani Park',                        cat: 'LEISURE',      ll: [72.8168, 19.1286], list: '220 m'},
+    {id: 'p1',  name: 'Seven Bungalows Bus Depot',             cat: 'CONNECTIVITY', ll: [72.8198, 19.1312], list: '290 m'},
+    {id: 'p2',  name: 'Versova Metro Station',                 cat: 'CONNECTIVITY', ll: [72.8214, 19.1306], list: '400 m'},
+    {id: 'p3',  name: 'Versova Beach',                         cat: 'LEISURE',      ll: [72.8136, 19.1264], list: '420 m'},
+    {id: 'p4',  name: 'Versova–Bandra Sea Link, Coastal Road', cat: 'CONNECTIVITY', ll: [72.8128, 19.1248], list: '450 m'},
+    {id: 'p5',  name: "St. Mary's High School",                cat: 'EDUCATION',    ll: [72.8208, 19.1356], list: '730 m'},
+    {id: 'p6',  name: 'Saket Maternity & Nursing Home',        cat: 'HEALTH',       ll: [72.8152, 19.1303], list: '740 m'},
+    {id: 'p7',  name: 'Kokilaben Dhirubhai Ambani Hospital',   cat: 'HEALTH',       ll: [72.8244, 19.1316], list: '890 m'},
+    {id: 'p8',  name: 'DMart',                                 cat: 'LEISURE',      ll: [72.8278, 19.1280], list: '1.1 km'},
+    {id: 'p9',  name: 'Rajiv Gandhi Institute of Technology',  cat: 'EDUCATION',    ll: [72.82390, 19.12139], list: '1.1 km'},
+    {id: 'p10', name: 'Thunga Hospital',                       cat: 'HEALTH',       ll: [72.82697, 19.12115], list: '1.3 km'},
+    {id: 'p11', name: 'Crystal Point Mall',                    cat: 'LEISURE',      ll: [72.83080, 19.13080], list: '1.4 km'},
+    {id: 'p12', name: "Bhavan's College",                      cat: 'EDUCATION',    ll: [72.83605, 19.12544], list: '2.0 km'},
   ];
+  const GOLD = '#d4af37', GOLD_HI = '#f5d061';
+  const ACCENTS = {green: '#00E676', orange: '#FF6B00'};
+  let ACCENT = ACCENTS.green;
+
+  // ---------------- helpers ----------------
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const R = Math.PI / 180;
@@ -213,45 +245,74 @@
   const curve = (a, b) => { const m = [(a[0]+b[0])/2 - (b[1]-a[1])*.2, (a[1]+b[1])/2 + (b[0]-a[0])*.2], p = [];
     for (let k = 0; k <= 48; k++) { const t = k/48, u = 1-t; p.push([u*u*a[0]+2*u*t*m[0]+t*t*b[0], u*u*a[1]+2*u*t*m[1]+t*t*b[1]]); } return p; };
   PLACES.forEach(p => p.d = dist(HOME, p.ll));
-  // list order and list distances stay exactly as designed (no re-sort)
+  const byId = id => PLACES.find(p => p.id === id);
 
-  // road route from the free OSRM router; a curved line if it is slow or down
-  function route(p){
-    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 5000);
-    return fetch(`https://router.project-osrm.org/route/v1/driving/${HOME[0]},${HOME[1]};${p.ll[0]},${p.ll[1]}?overview=full&geometries=geojson`, {signal: ctl.signal})
+  // tower footprint (metres, chamfered, rotated) centred exactly on HOME
+  function footprint(w, d, cham, rot){
+    const mx = 1 / (111320 * Math.cos(HOME[1] * R)), my = 1 / 110540, a = rot * R, hw = w / 2, hd = d / 2, c = cham;
+    const pts = [[-hw + c, -hd], [hw - c, -hd], [hw, -hd + c], [hw, hd - c], [hw - c, hd], [-hw + c, hd], [-hw, hd - c], [-hw, -hd + c]];
+    const ring = pts.map(([x, y]) => [HOME[0] + (x * Math.cos(a) - y * Math.sin(a)) * mx, HOME[1] + (x * Math.sin(a) + y * Math.cos(a)) * my]);
+    ring.push(ring[0].slice()); return {type: 'Polygon', coordinates: [ring]};
+  }
+  const TOWER = {type: 'FeatureCollection', features: [
+    {type: 'Feature', properties: {part: 'podium', base: 0,       top: 14},          geometry: footprint(48, 36, 4, -25)},
+    {type: 'Feature', properties: {part: 'tower',  base: 14,      top: TOWER_H},     geometry: footprint(32, 24, 5, -25)},
+    {type: 'Feature', properties: {part: 'crown',  base: TOWER_H, top: TOWER_H + 5}, geometry: footprint(22, 15, 4, -25)}]};
+
+  // road route from the free OSRM router, joined exactly to both pins; a curve if OSRM is slow or down
+  function route(to){
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
+    return fetch(`https://router.project-osrm.org/route/v1/driving/${HOME[0]},${HOME[1]};${to[0]},${to[1]}?overview=full&geometries=geojson`, {signal: ctl.signal})
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(j => { const rt = j.routes && j.routes[0]; if (!rt) throw 0;
-        const c = rt.geometry.coordinates.slice(); c.unshift(HOME.slice()); c.push(p.ll.slice());   // road path joined to both pins
-        return {coords: c, text: `${fmt(rt.distance)} by road · ${Math.max(1, Math.round(rt.duration / 60))} min`}; })
-      .catch(() => ({coords: curve(HOME, p.ll), text: ''}))
-      .finally(() => clearTimeout(to));
+        const c = rt.geometry.coordinates.slice(); c.unshift(HOME.slice()); c.push(to.slice());
+        return {coords: c, road: fmt(rt.distance), time: Math.max(1, Math.round(rt.duration / 60)) + ' min'}; })
+      .catch(() => ({coords: curve(HOME, to), road: '', time: ''}))
+      .finally(() => clearTimeout(t));
   }
-  const popHTML = (p, road) => `<div class="pop"><small>${p.cat}</small><b>${esc(p.name)}</b><span class="r">${fmt(p.d)} straight${road ? ' · ' + road : ''}</span><br>`
-    + `<a href="https://www.google.com/maps/dir/?api=1&origin=${HOME[1]},${HOME[0]}&destination=${p.ll[1]},${p.ll[0]}" target="_blank" rel="noopener">Directions ↗</a></div>`;
-  const pinEl = (p, i, onClick) => { const el = document.createElement('button'); el.type = 'button'; el.className = 'lm-pin'; el.innerHTML = '<i></i>'; el.setAttribute('aria-label', p.name);
-    el.addEventListener('click', e => { e.stopPropagation(); onClick(i); }); return el; };
-  const homeEl = () => { const el = document.createElement('div'); el.className = 'home-pin'; el.innerHTML = '<b></b><b></b><i></i><span>Trump Residency</span>'; return el; };
+  const dirURL = ll => `https://www.google.com/maps/dir/?api=1&origin=${HOME[1]},${HOME[0]}&destination=${ll[1]},${ll[0]}`;
 
-  // ================= sidebar (engine-independent) =================
-  const pills = $('pills'), list = $('list');
+  // ======================================================================
+  //  sidebar + fixed HUD card (no floating popups)
+  // ======================================================================
+  const pills = $('pills'), list = $('list'), hud = $('hud');
   pills.innerHTML = CATS.map((c, i) => `<button type="button" data-c="${c}" aria-pressed="${i === 0}">${c}</button>`).join('');
-  list.innerHTML = PLACES.map((p, i) => `<li><button type="button" data-i="${i}"><span><span class="n">${esc(p.name)}</span><span class="c">${p.cat}</span></span><span class="d">${p.list || fmt(p.d)}</span></button></li>`).join('');
-  let engine = null, sel = null, req = 0;
-  const markSelected = i => { list.querySelectorAll('button.on').forEach(b => b.classList.remove('on')); PLACES.forEach((p, j) => p.el && p.el.classList.toggle('on', j === i));
+  list.innerHTML = PLACES.map((p, i) => `<li><button type="button" data-i="${i}"><span><span class="n">${esc(p.name)}</span><span class="c">${p.cat}</span></span><span class="d">${p.list}</span></button></li>`).join('');
+  let engine = null, sel = null, req = 0, cat = 'ALL';
+
+  const markSelected = i => { list.querySelectorAll('button.on').forEach(b => b.classList.remove('on'));
     if (i !== null) { const b = list.querySelector(`[data-i="${i}"]`); b.classList.add('on'); b.scrollIntoView({block: 'nearest', behavior: 'smooth'}); } };
+  function showHUD(o){
+    hud.innerHTML = `<button class="x" type="button" aria-label="Close">×</button><small>${esc(o.tag)}</small><b>${esc(o.name)}</b>`
+      + `<div class="meta">${o.chips.filter(Boolean).map(c => `<span>${esc(c)}</span>`).join('')}</div>`
+      + (o.dir ? `<a href="${o.dir}" target="_blank" rel="noopener">Directions ↗</a>` : '')
+      + (o.go ? `<button class="go" type="button">${esc(o.go)}</button>` : '');
+    hud.hidden = false;
+    hud.querySelector('.x').onclick = () => engine && engine.clear();
+    if (o.go && o.onGo) hud.querySelector('.go').onclick = o.onGo;
+  }
+  const hideHUD = () => { hud.hidden = true; };
+  const placeHUD = (p, r) => showHUD({tag: p.cat, name: p.name, dir: dirURL(p.ll),
+    chips: [fmt(p.d) + ' straight', r ? (r.road ? r.road + ' by road' : 'Road route unavailable') : 'Finding road route…', r && r.time]});
+
   list.addEventListener('click', e => { const b = e.target.closest('button'); if (b && engine) engine.select(+b.dataset.i); });
   pills.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || !engine) return; const cat = b.dataset.c;
+    const b = e.target.closest('button'); if (!b || !engine) return; cat = b.dataset.c;
     pills.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
     const shown = [HOME];
-    PLACES.forEach((p, i) => { const on = cat === 'ALL' || p.cat === cat; list.children[i].hidden = !on; p.el && p.el.classList.toggle('off', !on); if (on) shown.push(p.ll); });
+    PLACES.forEach((p, i) => { const on = cat === 'ALL' || p.cat === cat; list.children[i].hidden = !on; if (on) shown.push(p.ll); });
     if (sel !== null && !(cat === 'ALL' || PLACES[sel].cat === cat)) engine.clear();
-    engine.fit(shown);
+    engine.filter(cat); engine.fit(shown);
   });
-  const orbitBtn = $('orbit');
+  const orbitBtn = $('orbit'), viewBtn = $('view');
   orbitBtn.addEventListener('click', () => engine && (orbitBtn.getAttribute('aria-pressed') === 'true' ? engine.stopOrbit() : engine.startOrbit()));
   $('reset').addEventListener('click', () => engine && engine.home());
-  // 3D buttons: click once, or press and hold to keep turning / tilting
+  viewBtn.addEventListener('click', () => engine && engine.toggleView && engine.toggleView());
+  $('accent').addEventListener('click', () => {
+    ACCENT = ACCENT === ACCENTS.green ? ACCENTS.orange : ACCENTS.green;
+    const st = document.documentElement.style; st.setProperty('--accent', ACCENT); st.setProperty('--accent-glow', ACCENT === ACCENTS.green ? 'rgba(0,230,118,.55)' : 'rgba(255,107,0,.55)');
+    engine && engine.accent();
+  });
   const navBox = $('nav3d');
   navBox.addEventListener('pointerdown', e => {
     const b = e.target.closest('button'); if (!b || !engine) return; e.preventDefault();
@@ -260,28 +321,22 @@
     const up = () => { clearInterval(t); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
-  navBox.addEventListener('click', e => { const b = e.target.closest('button'); if (b && engine && e.detail === 0) engine.nav(b.dataset.a); });   // keyboard
+  navBox.addEventListener('click', e => { const b = e.target.closest('button'); if (b && engine && e.detail === 0) engine.nav(b.dataset.a); });
   const loaded = () => $('loading').classList.add('done');
 
-  // ---- route / selection colour: emerald green by default, one click switches to orange ----
-  const ACCENTS = {green: '#00E676', orange: '#FF6B00'};
-  let ACCENT = ACCENTS.green;
-  const glowOf = c => c === ACCENTS.green ? 'rgba(0,230,118,.55)' : 'rgba(255,107,0,.55)';
-  function setAccent(c){ ACCENT = c; const st = document.documentElement.style; st.setProperty('--accent', c); st.setProperty('--accent-glow', glowOf(c)); if (engine && engine.accent) engine.accent(c); }
-  $('accent').addEventListener('click', () => setAccent(ACCENT === ACCENTS.green ? ACCENTS.orange : ACCENTS.green));
-
-  // ================= 3D engine: MapLibre + OpenFreeMap =================
+  // ======================================================================
+  //  3D engine: MapLibre GL JS + OpenFreeMap. Every pin, label and line is a
+  //  WebGL layer, so nothing can drift from its coordinate in tilt or orbit.
+  // ======================================================================
   function webglOK(){ try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')); } catch (e) { return false; } }
 
   function start3D(){
-    const GOLD = '#d4af37', FONT = ['Noto Sans Regular'];
+    const FONT = ['Noto Sans Regular'];
     const H = ['coalesce', ['get', 'render_height'], 6], B = ['coalesce', ['get', 'render_min_height'], 0];
-    const goldByHeight = ['interpolate', ['linear'], H, 0, '#6e5a24', 20, '#9c8136', 50, '#c4a24a', 100, '#d4af37'];
-    const NEAR = 16.2;   // from this zoom the buildings get window textures and roofs
+    const NEAR = 16.2;
     const style = {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      // sun fixed in the world (anchor: map), so faces turn lighter or darker as you rotate
       light: {anchor: 'map', color: '#fff1d6', intensity: .5, position: [1.5, 210, 35]},
       sources: {omt: {type: 'vector', url: 'https://tiles.openfreemap.org/planet', maxzoom: 14,
         attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}},
@@ -290,7 +345,6 @@
         {id: 'park', type: 'fill', source: 'omt', 'source-layer': 'park', paint: {'fill-color': '#0e100c'}},
         {id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: {'fill-color': '#04060a'}},
         {id: 'coast', type: 'line', source: 'omt', 'source-layer': 'water', paint: {'line-color': '#3a3020', 'line-width': .8}},
-        // subtle dark grey roads, a touch brighter for the main ones
         {id: 'road-minor', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 13,
           filter: ['in', ['get', 'class'], ['literal', ['minor', 'service']]], layout: {'line-cap': 'round', 'line-join': 'round'},
           paint: {'line-color': '#222222', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 13, .4, 16, 1.6, 18, 5, 20, 18]}},
@@ -300,18 +354,17 @@
         {id: 'road-major', type: 'line', source: 'omt', 'source-layer': 'transportation',
           filter: ['in', ['get', 'class'], ['literal', ['primary', 'trunk', 'motorway']]], layout: {'line-cap': 'round', 'line-join': 'round'},
           paint: {'line-color': '#3a3628', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, .7, 15, 3.4, 18, 12, 20, 40]}},
-        // road centre markings when you are down at street level
         {id: 'road-mark', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 17.5,
           filter: ['in', ['get', 'class'], ['literal', ['primary', 'trunk', 'secondary', 'tertiary']]],
           paint: {'line-color': '#6b5a2c', 'line-width': 1, 'line-dasharray': [4, 6]}},
-        // soft ground shadow under every building (offset to the side away from the sun)
+        {id: 'bld-flat', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 14, layout: {visibility: 'none'},
+          paint: {'fill-color': '#1d1a12', 'fill-outline-color': '#3a3220'}},
         {id: 'bld-shadow', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 15,
           paint: {'fill-color': '#000', 'fill-opacity': .6, 'fill-translate-anchor': 'map',
                   'fill-translate': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [-2, 2]], 18, ['literal', [-14, 14]], 20, ['literal', [-40, 40]]]}},
-        // far away / zoomed out: plain champagne-gold blocks (cheap). Only from zoom 14, which limits draw distance.
         {id: 'buildings', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14, maxzoom: NEAR,
-          paint: {'fill-extrusion-color': goldByHeight, 'fill-extrusion-height': H, 'fill-extrusion-base': B,
-                  'fill-extrusion-opacity': .9, 'fill-extrusion-vertical-gradient': true}},
+          paint: {'fill-extrusion-color': ['interpolate', ['linear'], H, 0, '#6e5a24', 20, '#9c8136', 50, '#c4a24a', 100, '#d4af37'],
+                  'fill-extrusion-height': H, 'fill-extrusion-base': B, 'fill-extrusion-opacity': .9, 'fill-extrusion-vertical-gradient': true}},
         {id: 'road-names', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 15,
           layout: {'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': FONT, 'text-size': 11},
           paint: {'text-color': '#8f8a7c', 'text-halo-color': '#0a0a0a', 'text-halo-width': 1.4}},
@@ -332,31 +385,8 @@
       fadeDuration: 0, maxTileCacheSize: 120, refreshExpiredTiles: false, renderWorldCopies: false
     });
     map.addControl(new maplibregl.AttributionControl({compact: true}), 'bottom-left');
-    // beacon + label stand on the roof of the 28-storey tower: the marker is offset every frame by the projected height
-    const TOWER_H = 98, homeMk = new maplibregl.Marker({element: homeEl(), anchor: 'center', pitchAlignment: 'map', rotationAlignment: 'map', offset: [0, 0]}).setLngLat(HOME).addTo(map);
-    function liftBeacon(){
-      const top = TOWER_H + 8;
-      let dx = 0, dy = 0;
-      try {
-        const M = map.transform.customLayerMatrix(), m0 = maplibregl.MercatorCoordinate.fromLngLat(HOME, 0), m1 = maplibregl.MercatorCoordinate.fromLngLat(HOME, top);
-        const pr = m => { const x = M[0]*m.x + M[4]*m.y + M[8]*m.z + M[12], y = M[1]*m.x + M[5]*m.y + M[9]*m.z + M[13], w = M[3]*m.x + M[7]*m.y + M[11]*m.z + M[15];
-          const c = map.getCanvas(); return [(x / w + 1) / 2 * c.clientWidth, (1 - y / w) / 2 * c.clientHeight]; };
-        const a = pr(m0), b = pr(m1); dx = b[0] - a[0]; dy = b[1] - a[1];
-        if (!isFinite(dx) || !isFinite(dy)) throw 0;
-      } catch (e) {   // fallback: metres to pixels at the screen centre
-        const ppm = 512 * 2 ** map.getZoom() / (40075016.686 * Math.cos(HOME[1] * R));
-        dy = -top * ppm * Math.sin(map.getPitch() * R);
-      }
-      homeMk.setOffset([dx, dy]);
-    }
-    // (no per-frame lift: the main property pin stays locked on its coordinate, like every other pin)
-    [500, 1000].forEach(m => { const el = document.createElement('div'); el.className = 'ring-label'; el.textContent = m < 1000 ? m + ' m' : '1 km';
-      new maplibregl.Marker({element: el, anchor: 'bottom', pitchAlignment: 'map', rotationAlignment: 'map'}).setLngLat([HOME[0], HOME[1] + m / 110540]).addTo(map); });
-    PLACES.forEach((p, i) => { p.el = pinEl(p, i, i => eng.select(i)); new maplibregl.Marker({element: p.el, anchor: 'center', pitchAlignment: 'map', rotationAlignment: 'map', offset: [0, 0]}).setLngLat(p.ll).addTo(map);
-      p.pop = new maplibregl.Popup({className: 'gold-pop', anchor: 'bottom', offset: [0, -8], maxWidth: '300px', focusAfterOpen: false}); });
-    const bpop = new maplibregl.Popup({className: 'gold-pop', anchor: 'bottom', offset: [0, -8], maxWidth: '300px', focusAfterOpen: false});
 
-    // procedural facade textures: a window grid with floor slabs, some windows lit gold, some dark
+    // ---------- procedural facades ----------
     function facade(kind){
       const W = 64, c = document.createElement('canvas'); c.width = c.height = W; const g = c.getContext('2d');
       let s = kind === 'tower' ? 7 : 3; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
@@ -365,167 +395,268 @@
       for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) {
         const lit = rnd() < (tower ? .5 : .4);
         g.fillStyle = lit ? (rnd() < .5 ? '#f6d98a' : '#dcb24f') : (tower ? '#2f2a1d' : '#3b311a');
-        if (tower) g.fillRect(k * cell + 1.5, r * cell + 3, cell - 3, cell - 5);       // tall glass panels
-        else g.fillRect(k * cell + 4, r * cell + 4, cell - 8, cell - 8);               // punched windows
+        if (tower) g.fillRect(k * cell + 1.5, r * cell + 3, cell - 3, cell - 5); else g.fillRect(k * cell + 4, r * cell + 4, cell - 8, cell - 8);
       }
       g.fillStyle = '#8a6d2a';
-      for (let r = 0; r < n; r++) g.fillRect(0, r * cell, W, tower ? 1.5 : 2.5);      // floor slabs
-      if (tower) for (let k = 0; k < n; k++) g.fillRect(k * cell, 0, 1, W);           // mullions
+      for (let r = 0; r < n; r++) g.fillRect(0, r * cell, W, tower ? 1.5 : 2.5);
+      if (tower) for (let k = 0; k < n; k++) g.fillRect(k * cell, 0, 1, W);
       return g.getImageData(0, 0, W, W);
     }
-
-    // ---- TRUMP RESIDENCY: custom 28-storey tower on the plot ----
-    function footprint(w, d, cham, rot){   // w x d metres, chamfered corners, rotated, centred on HOME
-      const mx = 1 / (111320 * Math.cos(HOME[1] * R)), my = 1 / 110540, a = rot * R, hw = w / 2, hd = d / 2, c = cham;
-      const pts = [[-hw + c, -hd], [hw - c, -hd], [hw, -hd + c], [hw, hd - c], [hw - c, hd], [-hw + c, hd], [-hw, hd - c], [-hw, -hd + c]];
-      const ring = pts.map(([x, y]) => [HOME[0] + (x * Math.cos(a) - y * Math.sin(a)) * mx, HOME[1] + (x * Math.sin(a) + y * Math.cos(a)) * my]);
-      ring.push(ring[0]); return {type: 'Polygon', coordinates: [ring]};
-    }
-    const TOWER = {type: 'FeatureCollection', features: [
-      {type: 'Feature', properties: {part: 'podium', base: 0,  top: 14},  geometry: footprint(48, 36, 4, -25)},
-      {type: 'Feature', properties: {part: 'tower',  base: 14, top: TOWER_H}, geometry: footprint(32, 24, 5, -25)},
-      {type: 'Feature', properties: {part: 'crown',  base: TOWER_H, top: TOWER_H + 6}, geometry: footprint(22, 15, 4, -25)}]};
-    function goldFacade(){   // metallic gold curtain wall: bright glass panels, gold mullions and floor bands
+    function goldFacade(){
       const W = 64, c = document.createElement('canvas'); c.width = c.height = W; const g = c.getContext('2d');
-      const grd = g.createLinearGradient(0, 0, W, W); grd.addColorStop(0, '#f5d061'); grd.addColorStop(.5, '#d4af37'); grd.addColorStop(1, '#a8862a');
+      const grd = g.createLinearGradient(0, 0, W, W); grd.addColorStop(0, GOLD_HI); grd.addColorStop(.5, GOLD); grd.addColorStop(1, '#a8862a');
       g.fillStyle = grd; g.fillRect(0, 0, W, W);
       let s = 11; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
-      for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) {
-        const lit = rnd() < .55; g.fillStyle = lit ? 'rgba(255,244,200,.95)' : 'rgba(60,45,12,.85)';
-        g.fillRect(k * 16 + 2, r * 16 + 3, 12, 11);
-      }
-      g.fillStyle = '#f5d061'; for (let r = 0; r < 4; r++) g.fillRect(0, r * 16, W, 2);
+      for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) { g.fillStyle = rnd() < .55 ? 'rgba(255,244,200,.95)' : 'rgba(60,45,12,.85)'; g.fillRect(k * 16 + 2, r * 16 + 3, 12, 11); }
+      g.fillStyle = GOLD_HI; for (let r = 0; r < 4; r++) g.fillRect(0, r * 16, W, 2);
       return g.getImageData(0, 0, W, W);
     }
 
-    const BLD = ['buildings', 'buildings-tex', 'roofs', 'tr-tower', 'tr-podium', 'tr-crown'];
+    // ---------- GeoJSON for pins (one feature per place, plus the property) ----------
+    const placesGJ = {type: 'FeatureCollection', features: PLACES.map(p => ({type: 'Feature', properties: {id: p.id, name: p.name, cat: p.cat}, geometry: {type: 'Point', coordinates: p.ll}}))};
+    const homeGJ = {type: 'Feature', properties: {id: 'home', name: 'TRUMP RESIDENCY'}, geometry: {type: 'Point', coordinates: HOME}};
+    const isSel = () => ['==', ['get', 'id'], sel === null ? '' : PLACES[sel].id];
+    const pinColor = () => ['case', isSel(), ACCENT, GOLD];
+    const rad = (a, b, c, d) => ['interpolate', ['linear'], ['zoom'], 12, a, 15, b, 18, c, 20, d];
+    // zoom must stay the top-level input, so the selection test goes inside each zoom stop
+    const radSel = (on, off) => ['interpolate', ['linear'], ['zoom'], 12, ['case', isSel(), on[0], off[0]], 15, ['case', isSel(), on[1], off[1]],
+                                 18, ['case', isSel(), on[2], off[2]], 20, ['case', isSel(), on[3], off[3]]];
+    const RING_R = () => radSel([5.5, 8, 11, 14], [4, 6, 8, 10]), CORE_R = () => radSel([2.6, 3.6, 5, 6], [1.8, 2.6, 3.4, 4]);
+    const EXTRUDED = ['buildings', 'buildings-tex', 'roofs', 'bld-shadow', 'tr-podium', 'tr-tower', 'tr-crown'];
+    const PIN_LAYERS = ['pin-halo', 'pin-ring', 'pin-core', 'pin-label'];
+
     map.on('load', () => {
       loaded();
       map.addImage('facade-tower', facade('tower'), {pixelRatio: 2});
       map.addImage('facade-low', facade('low'), {pixelRatio: 2});
-      // close up: textured walls, plus a lighter gold roof slab on top (the parapet edge reads as a roof line)
+      map.addImage('facade-trump', goldFacade(), {pixelRatio: 2});
       map.addLayer({id: 'buildings-tex', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: NEAR,
-        paint: {'fill-extrusion-pattern': ['case', ['>', H, 28], 'facade-tower', 'facade-low'],
-                'fill-extrusion-height': H, 'fill-extrusion-base': B, 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true}}, 'road-names');
+        paint: {'fill-extrusion-pattern': ['case', ['>', H, 28], 'facade-tower', 'facade-low'], 'fill-extrusion-height': H, 'fill-extrusion-base': B,
+                'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true}}, 'road-names');
       map.addLayer({id: 'roofs', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: NEAR,
         paint: {'fill-extrusion-color': ['interpolate', ['linear'], H, 0, '#8d7533', 40, '#c9a94e', 100, '#e2c46a'],
                 'fill-extrusion-base': H, 'fill-extrusion-height': ['+', H, 1.2], 'fill-extrusion-opacity': 1}}, 'road-names');
 
-      map.addImage('facade-trump', goldFacade(), {pixelRatio: 2});
+      // rings
+      map.addSource('rings', {type: 'geojson', data: {type: 'FeatureCollection', features: [500, 1000].map(m => ({type: 'Feature', properties: {label: m < 1000 ? m + ' m' : '1 km'}, geometry: {type: 'LineString', coordinates: circle(HOME, m)}}))}});
+      map.addLayer({id: 'rings', type: 'line', source: 'rings', paint: {'line-color': GOLD, 'line-width': 1.4, 'line-opacity': .85, 'line-dasharray': [1, 3]}}, 'bld-flat');
+      map.addLayer({id: 'ring-labels', type: 'symbol', source: 'rings',
+        layout: {'symbol-placement': 'line', 'symbol-spacing': 400, 'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': 10, 'text-letter-spacing': .2, 'text-keep-upright': true},
+        paint: {'text-color': GOLD, 'text-halo-color': '#0a0a0a', 'text-halo-width': 2}});
+
+      // TRUMP RESIDENCY: golden footprint (visible in 2D) + 28-storey tower (3D)
       map.addSource('main-property-tower', {type: 'geojson', data: TOWER});
+      map.addLayer({id: 'tr-foot', type: 'fill', source: 'main-property-tower', filter: ['==', ['get', 'part'], 'podium'],
+        paint: {'fill-color': GOLD, 'fill-opacity': .55}}, 'road-names');
+      map.addLayer({id: 'tr-foot-line', type: 'line', source: 'main-property-tower', filter: ['==', ['get', 'part'], 'tower'],
+        paint: {'line-color': GOLD_HI, 'line-width': 2}}, 'road-names');
       map.addLayer({id: 'tr-podium', type: 'fill-extrusion', source: 'main-property-tower', filter: ['==', ['get', 'part'], 'podium'],
         paint: {'fill-extrusion-color': '#b8922f', 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true}}, 'road-names');
       map.addLayer({id: 'tr-tower', type: 'fill-extrusion', source: 'main-property-tower', filter: ['==', ['get', 'part'], 'tower'],
         paint: {'fill-extrusion-pattern': 'facade-trump', 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true}}, 'road-names');
       map.addLayer({id: 'tr-crown', type: 'fill-extrusion', source: 'main-property-tower', filter: ['==', ['get', 'part'], 'crown'],
-        paint: {'fill-extrusion-color': '#f5d061', 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-opacity': 1}}, 'road-names');
-      map.addSource('rings', {type: 'geojson', data: {type: 'FeatureCollection', features: [500, 1000].map(m => ({type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: circle(HOME, m)}}))}});
-      map.addLayer({id: 'rings', type: 'line', source: 'rings', paint: {'line-color': GOLD, 'line-width': 1.4, 'line-opacity': .85, 'line-dasharray': [1, 3]}}, 'bld-shadow');
-      // highlight for a clicked building: glowing outline on the ground and a bright roof cap
+        paint: {'fill-extrusion-color': GOLD_HI, 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-opacity': 1}}, 'road-names');
+
+      // clicked-building highlight
       map.addSource('hl', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
-      map.addLayer({id: 'hl-line', type: 'line', source: 'hl', paint: {'line-color': '#f0d78c', 'line-width': 3, 'line-blur': 1}}, 'bld-shadow');
+      map.addLayer({id: 'hl-line', type: 'line', source: 'hl', paint: {'line-color': '#f0d78c', 'line-width': 3, 'line-blur': 1}}, 'bld-flat');
       map.addLayer({id: 'hl-roof', type: 'fill-extrusion', source: 'hl',
         paint: {'fill-extrusion-color': '#fff3c4', 'fill-extrusion-base': ['+', ['get', 'h'], 1.2], 'fill-extrusion-height': ['+', ['get', 'h'], 3.2], 'fill-extrusion-opacity': .95}}, 'road-names');
-      map.addSource('route', {type: 'geojson', data: {type: 'Feature', geometry: {type: 'LineString', coordinates: []}}});
-      map.addLayer({id: 'route-glow', type: 'line', source: 'route', layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ACCENT, 'line-width': 12, 'line-blur': 8, 'line-opacity': .55}});
-      map.addLayer({id: 'route', type: 'line', source: 'route', layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ACCENT, 'line-width': 4}});
+
+      // route (above everything on the ground)
+      map.addSource('route', {type: 'geojson', data: {type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: []}}});
+      map.addLayer({id: 'route-glow', type: 'line', source: 'route', layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ACCENT, 'line-width': 13, 'line-blur': 8, 'line-opacity': .55}});
+      map.addLayer({id: 'route', type: 'line', source: 'route', layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ACCENT, 'line-width': 4.5}});
       map.addLayer({id: 'route-core', type: 'line', source: 'route', layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#eafff3', 'line-width': 1.2, 'line-opacity': .8}});
+
+      // PINS: native circle layers welded to the ground (halo, dark ring with gold/green stroke, bright core)
+      map.addSource('pins', {type: 'geojson', data: placesGJ});
+      map.addSource('home', {type: 'geojson', data: homeGJ});
+      map.addLayer({id: 'pin-pulse', type: 'circle', source: 'pins', filter: isSel(),
+        paint: {'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ACCENT, 'circle-stroke-width': 2, 'circle-stroke-opacity': 0,
+                'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
+      map.addLayer({id: 'pin-halo', type: 'circle', source: 'pins',
+        paint: {'circle-radius': rad(7, 11, 16, 22), 'circle-color': pinColor(), 'circle-opacity': ['case', isSel(), .45, .2], 'circle-blur': .6,
+                'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
+      map.addLayer({id: 'pin-ring', type: 'circle', source: 'pins',
+        paint: {'circle-radius': RING_R(), 'circle-color': '#0a0a0a',
+                'circle-stroke-color': pinColor(), 'circle-stroke-width': ['case', isSel(), 3, 2],
+                'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
+      map.addLayer({id: 'pin-core', type: 'circle', source: 'pins',
+        paint: {'circle-radius': CORE_R(), 'circle-color': ['case', isSel(), '#eafff3', GOLD_HI],
+                'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
+      map.addLayer({id: 'pin-label', type: 'symbol', source: 'pins', minzoom: 15.5,
+        layout: {'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true},
+        paint: {'text-color': pinColor(), 'text-halo-color': '#0a0a0a', 'text-halo-width': 1.6}});
+
+      // the property: white/gold dot on the plot + "TRUMP RESIDENCY" label at the tower centre
+      map.addLayer({id: 'home-glow', type: 'circle', source: 'home',
+        paint: {'circle-radius': rad(10, 16, 26, 34), 'circle-color': GOLD, 'circle-opacity': .35, 'circle-blur': .8, 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
+      map.addLayer({id: 'home-dot', type: 'circle', source: 'home',
+        paint: {'circle-radius': rad(5, 7, 9, 11), 'circle-color': '#fff6d8', 'circle-stroke-color': GOLD, 'circle-stroke-width': 3, 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
+      map.addLayer({id: 'home-label', type: 'symbol', source: 'home',
+        layout: {'text-field': 'TRUMP RESIDENCY', 'text-font': FONT, 'text-size': 13, 'text-letter-spacing': .28, 'text-anchor': 'bottom', 'text-offset': [0, -1],
+                 'text-allow-overlap': true, 'text-ignore-placement': true},
+        paint: {'text-color': GOLD_HI, 'text-halo-color': '#0a0a0a', 'text-halo-width': 2.2, 'text-translate-anchor': 'viewport', 'text-translate': [0, 0]}});
+      liftLabel();
     });
 
-    const setRoute = c => { const s = map.getSource('route'); if (s) s.setData({type: 'Feature', geometry: {type: 'LineString', coordinates: c}}); };
+    // keep "TRUMP RESIDENCY" on top of the tower: shift the WebGL label by the projected tower height
+    let lastLift = [0, 0];
+    function liftLabel(){
+      if (!map.getLayer('home-label')) return;
+      let dx = 0, dy = 0;
+      if (!flat) {
+        try {
+          const M = map.transform.customLayerMatrix(), m0 = maplibregl.MercatorCoordinate.fromLngLat(HOME, 0), m1 = maplibregl.MercatorCoordinate.fromLngLat(HOME, TOWER_H + 6);
+          const cv = map.getCanvas(), pr = m => { const x = M[0]*m.x + M[4]*m.y + M[8]*m.z + M[12], y = M[1]*m.x + M[5]*m.y + M[9]*m.z + M[13], w = M[3]*m.x + M[7]*m.y + M[11]*m.z + M[15];
+            return [(x / w + 1) / 2 * cv.clientWidth, (1 - y / w) / 2 * cv.clientHeight]; };
+          const a = pr(m0), b = pr(m1); dx = b[0] - a[0]; dy = b[1] - a[1];
+          if (!isFinite(dx) || !isFinite(dy)) throw 0;
+        } catch (e) {
+          dx = 0; dy = -(TOWER_H + 6) * 512 * 2 ** map.getZoom() / (40075016.686 * Math.cos(HOME[1] * R)) * Math.sin(map.getPitch() * R);
+        }
+      }
+      if (Math.abs(dx - lastLift[0]) > .5 || Math.abs(dy - lastLift[1]) > .5) { lastLift = [dx, dy]; map.setPaintProperty('home-label', 'text-translate', lastLift); }
+    }
+    map.on('move', liftLabel);
+
+    const setRoute = c => { const s = map.getSource('route'); if (s) s.setData({type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: c}}); };
     const setHL = d => { const s = map.getSource('hl'); if (s) s.setData(d || {type: 'FeatureCollection', features: []}); };
     function grow(coords, my){ const t0 = performance.now(), n = coords.length;
-      (function step(t){ if (my !== req) return; const k = Math.min(1, (t - t0) / 1200), e = 1 - (1 - k) ** 3; setRoute(coords.slice(0, Math.max(2, Math.ceil(n * e)))); if (k < 1) requestAnimationFrame(step); })(t0); }
+      (function step(t){ if (my !== req) return; const k = Math.min(1, (t - t0) / 1200), e = 1 - (1 - k) ** 3;
+        setRoute(k < 1 ? coords.slice(0, Math.max(2, Math.ceil(n * e))) : coords); if (k < 1) requestAnimationFrame(step); })(t0); }
 
-    // ---------- click any building ----------
-    const liveBLD = () => BLD.filter(id => map.getLayer(id));
+    // repaint pins for the current selection / accent colour
+    function paintPins(){
+      if (!map.getLayer('pin-ring')) return;
+      map.setFilter('pin-pulse', isSel());
+      map.setPaintProperty('pin-pulse', 'circle-stroke-color', ACCENT);
+      map.setPaintProperty('pin-halo', 'circle-color', pinColor());
+      map.setPaintProperty('pin-halo', 'circle-opacity', ['case', isSel(), .45, .2]);
+      map.setPaintProperty('pin-ring', 'circle-stroke-color', pinColor());
+      map.setPaintProperty('pin-ring', 'circle-stroke-width', ['case', isSel(), 3, 2]);
+      map.setPaintProperty('pin-ring', 'circle-radius', RING_R());
+      map.setPaintProperty('pin-core', 'circle-radius', CORE_R());
+      map.setPaintProperty('pin-core', 'circle-color', ['case', isSel(), '#eafff3', GOLD_HI]);
+      map.setPaintProperty('pin-label', 'text-color', pinColor());
+      ['route', 'route-glow'].forEach(id => map.setPaintProperty(id, 'line-color', ACCENT));
+    }
+    // expanding ring under the selected pin (one rAF loop, only while something is selected)
+    let pulsing = false;
+    function pulse(t){
+      if (sel === null || !map.getLayer('pin-pulse')) { pulsing = false; return; }
+      const k = (t % 1600) / 1600;
+      map.setPaintProperty('pin-pulse', 'circle-radius', 10 + k * 22);
+      map.setPaintProperty('pin-pulse', 'circle-stroke-opacity', .9 * (1 - k));
+      requestAnimationFrame(pulse);
+    }
+
+    // ---------- clicks: pins, the tower, any building ----------
+    const BLD = ['buildings', 'buildings-tex', 'roofs', 'bld-flat'];
+    const box = (pt, r) => [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
+    const live = ids => ids.filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
     function centroid(geom){ let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       const walk = a => typeof a[0] === 'number' ? (x0 = Math.min(x0, a[0]), x1 = Math.max(x1, a[0]), y0 = Math.min(y0, a[1]), y1 = Math.max(y1, a[1])) : a.forEach(walk);
       walk(geom.coordinates); return [(x0 + x1) / 2, (y0 + y1) / 2]; }
     function nameNear(pt, c){
       if (!map.getLayer('poi')) return '';
       let best = '', bd = 70;
-      map.queryRenderedFeatures([[pt.x - 60, pt.y - 60], [pt.x + 60, pt.y + 60]], {layers: ['poi']}).forEach(f => {
-        const d = dist(c, f.geometry.coordinates); if (d < bd) { bd = d; best = f.properties['name:en'] || f.properties.name || ''; } });
+      map.queryRenderedFeatures(box(pt, 60), {layers: ['poi']}).forEach(f => { const d = dist(c, f.geometry.coordinates); if (d < bd) { bd = d; best = f.properties['name:en'] || f.properties.name || ''; } });
       return best;
     }
-    const bHTML = (o, road) => `<div class="pop"><small>${o.tag}</small><b>${esc(o.name)}</b><span class="r">≈ ${Math.round(o.h)} m tall · ≈ ${o.floors} floor${o.floors > 1 ? 's' : ''}<br>`
-      + `${o.home ? 'This is the residence' : fmt(o.d) + ' from Trump Residency' + (road ? ' · ' + road : '')}</span><br>`
-      + (o.home || road ? '' : `<button class="go" type="button">Route from Trump Residency</button>`) + `</div>`;
+    function homeHUD(){ eng.stopOrbit(); eng.clear(); focus = HOME;
+      showHUD({tag: 'The residence', name: 'Trump Residency', chips: ['28 storeys', '≈ ' + TOWER_H + ' m tall', 'Seven Bungalows, Andheri West']});
+      map.flyTo({center: HOME, zoom: flat ? 17.5 : 16.8, pitch: flat ? 0 : 62, bearing: map.getBearing(), speed: .7, essential: true}); }
     function pickBuilding(f, pt){
       eng.stopOrbit(); eng.clear(); const my = req;
-      const isTower = f.layer && /^tr-/.test(f.layer.id);
-      const h = isTower ? TOWER_H : +f.properties.render_height || 6, c = isTower ? HOME : centroid(f.geometry);
-      const k = isTower ? -1 : PLACES.findIndex(p => dist(p.ll, c) < 90), home = isTower || dist(HOME, c) < 45;
-      const o = {h, c, home, d: dist(HOME, c), floors: isTower ? 28 : Math.max(1, Math.round(h / 3.2)),
-        name: home ? 'Trump Residency' : k >= 0 ? PLACES[k].name : nameNear(pt, c) || 'Building',
-        tag: home ? 'The residence' : k >= 0 ? PLACES[k].cat : 'Building'};
-      focus = c;
-      if (!isTower) setHL({type: 'Feature', properties: {h}, geometry: f.geometry});
-      map.flyTo({center: c, zoom: h > 70 ? 17.2 : h > 30 ? 17.8 : 18.4, pitch: 62, bearing: map.getBearing(), speed: .7, curve: 1.3, essential: true});
-      bpop.setLngLat(c).setHTML(bHTML(o, '')).addTo(map);
-      const go = bpop.getElement() && bpop.getElement().querySelector('.go');
-      if (go) go.addEventListener('click', () => {
-        if (k >= 0) return eng.select(k);
-        go.disabled = true; go.textContent = 'Finding the road…';
-        route({ll: c}).then(x => { if (my !== req) return; grow(x.coords, my); bpop.setHTML(bHTML(o, x.text || 'route shown')); });
-      });
+      const h = +f.properties.render_height || 6, c = centroid(f.geometry);
+      const name = nameNear(pt, c) || 'Building', floors = Math.max(1, Math.round(h / 3.2)), d = dist(HOME, c);
+      focus = c; setHL({type: 'Feature', properties: {h}, geometry: f.geometry});
+      map.flyTo({center: c, zoom: h > 70 ? 17.2 : h > 30 ? 17.8 : 18.4, pitch: flat ? 0 : 62, bearing: map.getBearing(), speed: .7, curve: 1.3, essential: true});
+      const base = {tag: 'Building', name, chips: ['≈ ' + Math.round(h) + ' m', '≈ ' + floors + ' floor' + (floors > 1 ? 's' : ''), fmt(d) + ' from Trump Residency'], dir: dirURL(c)};
+      showHUD({...base, go: 'Show road route', onGo: () => {
+        showHUD({...base, chips: [...base.chips, 'Finding road route…']});
+        route(c).then(x => { if (my !== req) return; grow(x.coords, my);
+          showHUD({...base, chips: [fmt(d) + ' straight', x.road ? x.road + ' by road' : 'Road route unavailable', x.time]}); });
+      }});
     }
-    map.on('click', e => { const f = map.queryRenderedFeatures(e.point, {layers: liveBLD()})[0]; if (f) pickBuilding(f, e.point); });
-    let hov = 0;   // pointer cursor over buildings, checked once per frame at most
+    map.on('click', e => {
+      const pin = map.queryRenderedFeatures(box(e.point, 10), {layers: live(['pin-ring', 'pin-halo', 'pin-core'])})[0];
+      if (pin) return eng.select(PLACES.findIndex(p => p.id === pin.properties.id));
+      if (map.queryRenderedFeatures(box(e.point, 6), {layers: live(['home-dot', 'home-glow', 'home-label', 'tr-tower', 'tr-podium', 'tr-crown', 'tr-foot'])}).length) return homeHUD();
+      const f = map.queryRenderedFeatures(e.point, {layers: live(BLD)})[0];
+      if (f) pickBuilding(f, e.point);
+    });
+    let hov = 0;
     map.on('mousemove', e => { if (hov) return; hov = requestAnimationFrame(() => { hov = 0;
-      map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, {layers: liveBLD()}).length ? 'pointer' : ''; }); });
+      const hit = map.queryRenderedFeatures(box(e.point, 8), {layers: live(['pin-ring', 'pin-halo', 'home-dot', 'tr-tower', 'tr-podium', 'tr-foot', ...BLD])}).length;
+      map.getCanvas().style.cursor = hit ? 'pointer' : ''; }); });
 
-    // ---------- orbit: one rAF loop, speed tied to elapsed time ----------
-    let orbiting = false, lastT = 0, focus = HOME;
+    // ---------- orbit ----------
+    let orbiting = false, lastT = 0, focus = HOME, flat = false;
     function orbitFrame(t){ if (!orbiting) return; const dt = lastT ? Math.min(50, t - lastT) : 16; lastT = t;
       map.setBearing((map.getBearing() + dt * .012) % 360); requestAnimationFrame(orbitFrame); }
-
-    // compass needle on the reset button follows the map bearing
     const needle = $('needle');
     map.on('rotate', () => { if (needle) needle.style.transform = `rotate(${-map.getBearing()}deg)`; });
 
+    // ---------- 2D / 3D ----------
+    function setFlat(on){
+      flat = on; viewBtn.textContent = on ? '3D view' : '2D view'; navBox.classList.toggle('flat', on);
+      EXTRUDED.forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible'));
+      if (map.getLayer('bld-flat')) map.setLayoutProperty('bld-flat', 'visibility', on ? 'visible' : 'none');
+      if (on) { map.setMaxPitch(0); map.easeTo({pitch: 0, bearing: 0, duration: 900}); }
+      else { map.setMaxPitch(85); map.easeTo({pitch: 60, bearing: -25, duration: 900}); }
+      liftLabel();
+    }
+
     const eng = {
-      clear(){ req++; sel = null; setRoute([]); setHL(null); bpop.remove(); PLACES.forEach(p => p.pop.remove()); markSelected(null); },
+      clear(){ req++; sel = null; setRoute([]); setHL(null); hideHUD(); markSelected(null); paintPins(); },
       select(i){
-        eng.stopOrbit(); eng.clear(); const my = req, p = PLACES[i]; sel = i; focus = p.ll; markSelected(i);
-        map.flyTo({center: p.ll, zoom: p.d > 1500 ? 16 : 16.6, pitch: 62, bearing: bearingTo(HOME, p.ll), speed: .6, curve: 1.4, essential: true});
-        const r = route(p); let done = false;
-        const after = () => { if (done || my !== req) return; done = true; p.pop.setLngLat(p.ll).setHTML(popHTML(p, '')).addTo(map);
-          r.then(x => { if (my !== req) return; grow(x.coords, my); p.pop.setHTML(popHTML(p, x.text)); }); };
-        map.once('moveend', after); setTimeout(after, 4500);
+        if (i < 0) return;
+        eng.stopOrbit(); eng.clear(); const my = req, p = PLACES[i]; sel = i; focus = p.ll; markSelected(i); paintPins();
+        if (!pulsing) { pulsing = true; requestAnimationFrame(pulse); }
+        placeHUD(p, null);
+        map.flyTo({center: p.ll, zoom: p.d > 1500 ? 16 : 16.6, pitch: flat ? 0 : 62, bearing: flat ? 0 : bearingTo(HOME, p.ll), speed: .6, curve: 1.4, essential: true});
+        route(p.ll).then(x => { if (my !== req) return; grow(x.coords, my); placeHUD(p, x); });
       },
+      filter(c){ const f = c === 'ALL' ? null : ['==', ['get', 'cat'], c];
+        ['pin-halo', 'pin-ring', 'pin-core', 'pin-label'].forEach(id => map.getLayer(id) && map.setFilter(id, f));
+        if (map.getLayer('pin-pulse')) map.setFilter('pin-pulse', f ? ['all', f, isSel()] : isSel()); },
       fit(pts){ eng.stopOrbit(); const b = new maplibregl.LngLatBounds(pts[0], pts[0]); pts.forEach(q => b.extend(q));
-        map.fitBounds(b, {padding: innerWidth > 820 ? 110 : 50, pitch: 55, bearing: -25, maxZoom: 16, duration: 1400}); },
+        map.fitBounds(b, {padding: innerWidth > 820 ? 110 : 50, pitch: flat ? 0 : 55, bearing: flat ? 0 : -25, maxZoom: 16, duration: 1400}); },
       startOrbit(){ if (orbiting) return; orbiting = true; lastT = 0; orbitBtn.setAttribute('aria-pressed', 'true');
-        map.easeTo({center: focus, pitch: 65, zoom: Math.max(15.5, Math.min(18, map.getZoom())), duration: 900});
+        map.easeTo({center: focus, pitch: flat ? 0 : 65, zoom: Math.max(15.5, Math.min(18, map.getZoom())), duration: 900});
         map.once('moveend', () => orbiting && requestAnimationFrame(orbitFrame)); },
       stopOrbit(){ orbiting = false; orbitBtn.setAttribute('aria-pressed', 'false'); },
-      accent(c){ ['route', 'route-glow'].forEach(id => map.getLayer(id) && map.setPaintProperty(id, 'line-color', c)); },
-      home(){ eng.stopOrbit(); eng.clear(); focus = HOME; map.flyTo({center: HOME, zoom: 15.4, pitch: 60, bearing: -25, speed: .8}); },
+      home(){ eng.stopOrbit(); eng.clear(); focus = HOME; map.flyTo({center: HOME, zoom: 15.4, pitch: flat ? 0 : 60, bearing: flat ? 0 : -25, speed: .8}); },
+      accent(){ paintPins(); },
+      toggleView(){ eng.stopOrbit(); setFlat(!flat); },
       nav(a){
         eng.stopOrbit(); const d = 300, P = map.getPitch(), Bg = map.getBearing(), Z = map.getZoom();
         if (a === 'zoomIn') map.easeTo({zoom: Math.min(20, Z + .75), duration: d});
         else if (a === 'zoomOut') map.easeTo({zoom: Math.max(10, Z - .75), duration: d});
-        else if (a === 'tiltUp') map.easeTo({pitch: Math.min(85, P + 10), duration: d});
-        else if (a === 'tiltDown') map.easeTo({pitch: Math.max(0, P - 10), duration: d});
+        else if (a === 'tiltUp' && !flat) map.easeTo({pitch: Math.min(85, P + 10), duration: d});
+        else if (a === 'tiltDown' && !flat) map.easeTo({pitch: Math.max(0, P - 10), duration: d});
         else if (a === 'rotL') map.easeTo({bearing: Bg - 22.5, duration: d});
         else if (a === 'rotR') map.easeTo({bearing: Bg + 22.5, duration: d});
-        else if (a === 'reset') map.easeTo({center: focus, pitch: 60, bearing: -25, zoom: Math.max(15.4, Math.min(17, Z)), duration: 1000});
+        else if (a === 'reset') map.easeTo({center: focus, pitch: flat ? 0 : 60, bearing: flat ? 0 : -25, zoom: Math.max(15.4, Math.min(17, Z)), duration: 1000});
       }
     };
     // any hand on the map pauses the orbit
     ['mousedown', 'touchstart', 'wheel', 'keydown'].forEach(ev => map.getCanvasContainer().addEventListener(ev, () => eng.stopOrbit(), {passive: true}));
 
+    viewBtn.hidden = false;
     $('hint').hidden = false;
     setTimeout(() => $('hint').classList.add('gone'), 9000);
-
-    // if the GPU gives up mid-session, switch to 2D instead of leaving a black box
     map.getCanvas().addEventListener('webglcontextlost', () => { try { map.remove(); } catch (e) {} start2D('3D graphics stopped, showing 2D'); });
     return eng;
   }
 
-  // ================= 2D fallback: Leaflet + OpenStreetMap (black & gold) =================
+  // ======================================================================
+  //  Fallback only if the browser has no WebGL: Leaflet, vector circles
+  //  (no HTML pins), same data, same HUD card.
+  // ======================================================================
   function loadLeaflet(){
     return new Promise((ok, bad) => {
       if (window.L) return ok();
@@ -535,41 +666,40 @@
   }
   function start2D(reason){
     $('mode').textContent = reason || '2D view';
-    const box = $('map'); box.innerHTML = ''; box.className = '';
+    viewBtn.hidden = true; navBox.classList.add('flat'); hideHUD();
+    const boxEl = $('map'); boxEl.innerHTML = ''; boxEl.className = '';
     loadLeaflet().then(() => {
       const ll = a => [a[1], a[0]];
-      const map = L.map(box, {zoomControl: false, minZoom: 2, maxZoom: 19, worldCopyJump: true, zoomSnap: .25}).setView(ll(HOME), 15);
-      $('nav3d').classList.add('flat');
+      const map = L.map(boxEl, {zoomControl: false, minZoom: 2, maxZoom: 19, worldCopyJump: true, zoomSnap: .25, preferCanvas: true}).setView(ll(HOME), 15);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'})
         .on('load', loaded).addTo(map);
       setTimeout(loaded, 2500);
       map.attributionControl.setPrefix(false);
-      [500, 1000].forEach(m => L.circle(ll(HOME), {radius: m, color: '#d4af37', weight: 1.2, opacity: .8, dashArray: '3 9', fill: m === 500, fillOpacity: .04, interactive: false}).addTo(map));
-      L.marker(ll(HOME), {interactive: false, keyboard: false, icon: L.divIcon({className: '', html: homeEl().outerHTML, iconSize: [30, 30], iconAnchor: [15, 15]})}).addTo(map);
-      const marks = PLACES.map((p, i) => { const m = L.marker(ll(p.ll), {icon: L.divIcon({className: '', html: '', iconSize: [22, 22], iconAnchor: [11, 11]})}).addTo(map);
-        const el = pinEl(p, i, i => eng.select(i)); m.getElement().appendChild(el); p.el = el;
-        m.bindPopup('', {className: 'gold-pop', autoPan: false, offset: [0, -4]}); return m; });
+      [500, 1000].forEach(m => L.circle(ll(HOME), {radius: m, color: GOLD, weight: 1.2, opacity: .8, dashArray: '3 9', fill: m === 500, fillOpacity: .04, interactive: false}).addTo(map));
+      // the property: golden footprint + label
+      L.geoJSON(TOWER.features[0], {style: {color: GOLD_HI, weight: 2, fillColor: GOLD, fillOpacity: .55}, interactive: false}).addTo(map);
+      L.circleMarker(ll(HOME), {radius: 7, color: GOLD, weight: 3, fillColor: '#fff6d8', fillOpacity: 1, interactive: false}).addTo(map)
+        .bindTooltip('TRUMP RESIDENCY', {permanent: true, direction: 'top', offset: [0, -10], className: 'home-tip'});
+      const dots = PLACES.map((p, i) => L.circleMarker(ll(p.ll), {radius: 7, color: GOLD, weight: 2, fillColor: '#0a0a0a', fillOpacity: 1}).on('click', () => eng.select(i)).addTo(map));
       let line = null, orbiting = false;
       const pad = innerWidth > 820 ? {padding: [90, 90]} : {padding: [40, 40]};
+      const paint = () => dots.forEach((d, i) => d.setStyle(i === sel ? {color: ACCENT, weight: 3, radius: 10, fillColor: '#eafff3'} : {color: GOLD, weight: 2, radius: 7, fillColor: '#0a0a0a'}));
       const eng = {
-        clear(){ req++; sel = null; if (line) { map.removeLayer(line); line = null; } map.closePopup(); markSelected(null); },
+        clear(){ req++; sel = null; if (line) { map.removeLayer(line); line = null; } hideHUD(); markSelected(null); paint(); },
         select(i){
-          eng.stopOrbit(); eng.clear(); const my = req, p = PLACES[i]; sel = i; markSelected(i);
+          eng.stopOrbit(); eng.clear(); const my = req, p = PLACES[i]; sel = i; markSelected(i); paint(); placeHUD(p, null);
           map.flyToBounds([ll(HOME), ll(p.ll)], {...pad, duration: 1.2, maxZoom: 17});
-          const r = route(p); let done = false;
-          const after = () => { if (done || my !== req) return; done = true; marks[i].setPopupContent(popHTML(p, '')).openPopup();
-            r.then(x => { if (my !== req) return; const c = x.coords.map(ll);
-              line = L.layerGroup([L.polyline(c, {color: ACCENT, weight: 10, opacity: .35, interactive: false}), L.polyline(c, {color: ACCENT, weight: 3.5, className: 'lf-route', interactive: false})]).addTo(map);
-              marks[i].setPopupContent(popHTML(p, x.text)); }); };
-          map.once('moveend', after); setTimeout(after, 2500);
+          route(p.ll).then(x => { if (my !== req) return; const c = x.coords.map(ll);
+            line = L.layerGroup([L.polyline(c, {color: ACCENT, weight: 10, opacity: .35, interactive: false}), L.polyline(c, {color: ACCENT, weight: 4, className: 'lf-route', interactive: false})]).addTo(map);
+            placeHUD(p, x); });
         },
+        filter(c){ dots.forEach((d, i) => { const on = c === 'ALL' || PLACES[i].cat === c; if (on && !map.hasLayer(d)) d.addTo(map); if (!on && map.hasLayer(d)) map.removeLayer(d); }); },
         fit(pts){ eng.stopOrbit(); map.flyToBounds(pts.map(ll), {...pad, duration: 1.1, maxZoom: 16}); },
-        // 2D "orbit": a slow circle around the property
         startOrbit(){ if (orbiting) return; orbiting = true; orbitBtn.setAttribute('aria-pressed', 'true'); const c = sel !== null ? PLACES[sel].ll : HOME, t0 = performance.now();
           (function f(t){ if (!orbiting) return; const a = (t - t0) / 9000 * 2 * Math.PI; map.setView(ll([c[0] + .004 * Math.cos(a), c[1] + .004 * Math.sin(a)]), map.getZoom(), {animate: false}); requestAnimationFrame(f); })(t0); },
         stopOrbit(){ orbiting = false; orbitBtn.setAttribute('aria-pressed', 'false'); },
         home(){ eng.stopOrbit(); eng.clear(); map.flyTo(ll(HOME), 15, {duration: 1}); },
-        accent(c){ if (line) line.eachLayer(l => l.setStyle({color: c})); },
+        accent(){ paint(); if (line) line.eachLayer(l => l.setStyle({color: ACCENT})); },
         nav(a){ eng.stopOrbit(); if (a === 'zoomIn') map.zoomIn(.75); else if (a === 'zoomOut') map.zoomOut(.75); else if (a === 'reset') eng.home(); }
       };
       map.on('mousedown touchstart wheel', () => eng.stopOrbit());
@@ -581,7 +711,7 @@
   try {
     if (!window.maplibregl || !webglOK()) throw new Error('no webgl');
     engine = start3D();
-    setTimeout(() => { if (!$('loading').classList.contains('done')) loaded(); }, 6000);   // never leave the spinner up
+    setTimeout(() => { if (!$('loading').classList.contains('done')) loaded(); }, 6000);
   } catch (e) {
     start2D('2D view');
   }
