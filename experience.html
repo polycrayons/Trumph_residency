@@ -618,7 +618,12 @@ body.tourmode #tClose{display:none}
   #xLoc .panel{top:56%}#xLoc .info{left:20px;right:76px;top:76px;bottom:auto;min-width:0;padding:10px 14px}#xLoc .info small{display:none}#xLoc .info b{font-size:19px}
   #xLoc .ctrl{top:76px;bottom:auto;right:14px}#xLoc .ctrl button{width:40px;height:40px}.mpin span{font-size:12px}#xLoc .attr{bottom:auto;top:58px}}
 
-#xLoc .gmap{position:absolute;inset:0;z-index:5;background:#06141a}
+#xLoc .gmap{position:absolute;inset:0;z-index:1;background:#06141a}
+#xLoc .gemb{border:0;width:100%;height:100%;filter:saturate(.9) contrast(1.02)}
+#xLoc #xMapV.gemb-on~.fade{background:linear-gradient(90deg,#070a0a 0,rgba(7,10,10,.9) 24%,rgba(7,10,10,0) 40%)}
+#xLoc #xMapV.gemb-on~.ctrl #xZin,#xLoc #xMapV.gemb-on~.ctrl #xZout{display:none}
+@media (max-width:900px){#xLoc #xMapV.gemb-on~.fade{background:linear-gradient(transparent 50%,rgba(7,10,10,.95) 58%)}}
+
 #xLoc #xMapV.gm{cursor:default}
 #xLoc #xMapV.gm>.tl,#xLoc #xMapV.gm>.ov,#xLoc #xMapV.gm>.mk,#xLoc #xMapV.gm>.attr{display:none}
 #xLoc .gmap .mpin,#xLoc .gmap .me{position:absolute}
@@ -2190,7 +2195,8 @@ $('xEnter').onclick = () => { $('xIntro').classList.add('leave'); setTimeout(() 
   // ---- Google Maps (used when a key is set and Google loads; otherwise the local map above stays) ----
   let G = null;
   (function(){
-    const KEY = (window.TR_GMAPS_KEY || '').trim(); if (!KEY) return;
+    const KEY = (window.TR_GMAPS_KEY || '').trim();
+    if (!KEY) { if (!/claude|anthropic|^localhost$|^127\./.test(location.hostname)) embed(); return; }
     const STYLE = [
       {elementType:'geometry',stylers:[{color:'#0d1110'}]},{elementType:'labels.text.fill',stylers:[{color:'#a8977a'}]},{elementType:'labels.text.stroke',stylers:[{color:'#070a0a'},{weight:3}]},
       {featureType:'administrative',elementType:'geometry',stylers:[{visibility:'off'}]},{featureType:'administrative.locality',elementType:'labels.text.fill',stylers:[{color:'#e8cc8a'}]},
@@ -2207,6 +2213,22 @@ $('xEnter').onclick = () => { $('xIntro').classList.add('leave'); setTimeout(() 
     window.xGmReady = () => { clearTimeout(timer); try { build(); } catch (e) { console.warn('Google Maps not used:', e); } };
     const sc = document.createElement('script'); sc.async = true; sc.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(KEY)}&callback=xGmReady&v=weekly`;
     sc.onerror = () => clearTimeout(timer); document.head.appendChild(sc);
+    // no API key: Google's own embedded map (real Google Map, pans anywhere). Not allowed inside the Claude preview.
+    function embed(){
+      const el = document.createElement('iframe'); el.className = 'gmap gemb'; el.title = 'Google Map'; el.loading = 'lazy';
+      el.setAttribute('referrerpolicy', 'no-referrer-when-downgrade'); el.allowFullscreen = true; V.appendChild(el);
+      let cur = '', z = 15;
+      const ll = p => p[0].toFixed(6) + ',' + p[1].toFixed(6);
+      const go = u => { if (u !== cur) { cur = u; el.src = u; } };
+      const place = (p, zz) => go(`https://maps.google.com/maps?q=${ll(p)}&z=${zz}&t=m&output=embed`);
+      G = {el, embed: true,
+        fit(pts){ if (pts.length > 2) place(HOME, 14); else place(HOME, z); },
+        clear(){ place(HOME, z); },
+        pick(pts, box){ const b = box[1]; go(`https://maps.google.com/maps?saddr=${ll(HOME)}&daddr=${ll(b)}&dirflg=d&output=embed`); },
+        zoom(d){ z = Math.max(3, Math.min(20, z + d)); place(HOME, z); }};
+      V.classList.add('gm', 'gemb-on');
+      place(HOME, z);
+    }
     function build(){
       const gm = google.maps, el = document.createElement('div'); el.className = 'gmap'; V.appendChild(el);
       const map = new gm.Map(el, {center: {lat: HOME[0], lng: HOME[1]}, zoom: 15, styles: STYLE, disableDefaultUI: true, clickableIcons: false, gestureHandling: 'greedy', backgroundColor: '#06141a', minZoom: 11, maxZoom: 19, keyboardShortcuts: false});
