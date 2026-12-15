@@ -187,10 +187,10 @@
     {name: 'Seven Bungalows Bus Depot',             cat: 'CONNECTIVITY', ll: [72.81994, 19.13093]},
     {name: 'Versova Metro Station',                 cat: 'CONNECTIVITY', ll: [72.82138, 19.13025]},
     {name: 'Versova Beach',                         cat: 'LEISURE',      ll: [72.81380, 19.13050]},
-    {name: 'Versova–Bandra Sea Link, Coastal Road', cat: 'CONNECTIVITY', ll: [72.81860, 19.12550]},
+    {name: 'Versova–Bandra Sea Link, Coastal Road', cat: 'CONNECTIVITY', ll: [72.81923, 19.12675], list: '450 m'},
     {name: "St. Mary's High School",                cat: 'EDUCATION',    ll: [72.82069, 19.13532]},
     {name: 'Saket Maternity & Nursing Home',        cat: 'HEALTH',       ll: [72.81406, 19.13521]},
-    {name: 'Kokilaben Dhirubhai Ambani Hospital',   cat: 'HEALTH',       ll: [72.82570, 19.13180]},
+    {name: 'Kokilaben Dhirubhai Ambani Hospital',   cat: 'HEALTH',       ll: [72.82467, 19.13126], list: '890 m'},
     {name: 'DMart',                                 cat: 'LEISURE',      ll: [72.81062, 19.13630]},
     {name: 'Rajiv Gandhi Institute of Technology',  cat: 'EDUCATION',    ll: [72.82390, 19.12139]},
     {name: 'Thunga Hospital',                       cat: 'HEALTH',       ll: [72.82697, 19.12115]},
@@ -207,7 +207,7 @@
   const curve = (a, b) => { const m = [(a[0]+b[0])/2 - (b[1]-a[1])*.2, (a[1]+b[1])/2 + (b[0]-a[0])*.2], p = [];
     for (let k = 0; k <= 48; k++) { const t = k/48, u = 1-t; p.push([u*u*a[0]+2*u*t*m[0]+t*t*b[0], u*u*a[1]+2*u*t*m[1]+t*t*b[1]]); } return p; };
   PLACES.forEach(p => p.d = dist(HOME, p.ll));
-  PLACES.sort((a, b) => a.d - b.d);
+  // list order and list distances stay exactly as designed (no re-sort)
 
   // road route from the free OSRM router; a curved line if it is slow or down
   function route(p){
@@ -228,7 +228,7 @@
   // ================= sidebar (engine-independent) =================
   const pills = $('pills'), list = $('list');
   pills.innerHTML = CATS.map((c, i) => `<button type="button" data-c="${c}" aria-pressed="${i === 0}">${c}</button>`).join('');
-  list.innerHTML = PLACES.map((p, i) => `<li><button type="button" data-i="${i}"><span><span class="n">${esc(p.name)}</span><span class="c">${p.cat}</span></span><span class="d">${fmt(p.d)}</span></button></li>`).join('');
+  list.innerHTML = PLACES.map((p, i) => `<li><button type="button" data-i="${i}"><span><span class="n">${esc(p.name)}</span><span class="c">${p.cat}</span></span><span class="d">${p.list || fmt(p.d)}</span></button></li>`).join('');
   let engine = null, sel = null, req = 0;
   const markSelected = i => { list.querySelectorAll('button.on').forEach(b => b.classList.remove('on')); PLACES.forEach((p, j) => p.el && p.el.classList.toggle('on', j === i));
     if (i !== null) { const b = list.querySelector(`[data-i="${i}"]`); b.classList.add('on'); b.scrollIntoView({block: 'nearest', behavior: 'smooth'}); } };
@@ -318,10 +318,10 @@
       fadeDuration: 0, maxTileCacheSize: 120, refreshExpiredTiles: false, renderWorldCopies: false
     });
     map.addControl(new maplibregl.AttributionControl({compact: true}), 'bottom-left');
-    new maplibregl.Marker({element: homeEl()}).setLngLat(HOME).addTo(map);
+    new maplibregl.Marker({element: homeEl(), pitchAlignment: 'map', rotationAlignment: 'viewport'}).setLngLat(HOME).addTo(map);
     [500, 1000].forEach(m => { const el = document.createElement('div'); el.className = 'ring-label'; el.textContent = m < 1000 ? m + ' m' : '1 km';
       new maplibregl.Marker({element: el, anchor: 'bottom'}).setLngLat([HOME[0], HOME[1] + m / 110540]).addTo(map); });
-    PLACES.forEach((p, i) => { p.el = pinEl(p, i, i => eng.select(i)); new maplibregl.Marker({element: p.el}).setLngLat(p.ll).addTo(map);
+    PLACES.forEach((p, i) => { p.el = pinEl(p, i, i => eng.select(i)); new maplibregl.Marker({element: p.el, pitchAlignment: 'map', rotationAlignment: 'viewport'}).setLngLat(p.ll).addTo(map);
       p.pop = new maplibregl.Popup({className: 'gold-pop', offset: 18, maxWidth: '300px', focusAfterOpen: false}); });
     const bpop = new maplibregl.Popup({className: 'gold-pop', offset: 14, maxWidth: '300px', focusAfterOpen: false});
 

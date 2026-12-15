@@ -129,19 +129,19 @@
   const HOME = {name: 'Trump Residency', ll: [19.1294452, 72.8176232]};
   const CATS = ['ALL', 'CONNECTIVITY', 'EDUCATION', 'HEALTH', 'LEISURE'];
   const PLACES = [
-    {name: 'Versova Metro Station',              cat: 'CONNECTIVITY', ll: [19.13025, 72.82138]},
-    {name: 'Seven Bungalows Bus Depot',          cat: 'CONNECTIVITY', ll: [19.13093, 72.81994]},
-    {name: 'Versova–Bandra Sea Link, Coastal Road', cat: 'CONNECTIVITY', ll: [19.12550, 72.81860]},
-    {name: "St. Mary's High School",             cat: 'EDUCATION',    ll: [19.13532, 72.82069]},
-    {name: 'Rajiv Gandhi Institute of Technology', cat: 'EDUCATION',  ll: [19.12139, 72.82390]},
-    {name: "Bhavan's College",                   cat: 'EDUCATION',    ll: [19.12544, 72.83605]},
-    {name: 'Kokilaben Dhirubhai Ambani Hospital', cat: 'HEALTH',      ll: [19.13180, 72.82570]},
-    {name: 'Thunga Hospital',                    cat: 'HEALTH',       ll: [19.12115, 72.82697]},
-    {name: 'Saket Maternity & Nursing Home',     cat: 'HEALTH',       ll: [19.13521, 72.81406]},
-    {name: 'Versova Beach',                      cat: 'LEISURE',      ll: [19.13050, 72.81380]},
     {name: 'Nana Nani Park',                     cat: 'LEISURE',      ll: [19.12766, 72.81856]},
-    {name: 'Crystal Point Mall',                 cat: 'LEISURE',      ll: [19.13080, 72.83080]},
+    {name: 'Seven Bungalows Bus Depot',          cat: 'CONNECTIVITY', ll: [19.13093, 72.81994]},
+    {name: 'Versova Metro Station',              cat: 'CONNECTIVITY', ll: [19.13025, 72.82138]},
+    {name: 'Versova Beach',                      cat: 'LEISURE',      ll: [19.13050, 72.81380]},
+    {name: 'Versova–Bandra Sea Link, Coastal Road', cat: 'CONNECTIVITY', ll: [19.12675, 72.81923], list: '450 m'},
+    {name: "St. Mary's High School",             cat: 'EDUCATION',    ll: [19.13532, 72.82069]},
+    {name: 'Saket Maternity & Nursing Home',     cat: 'HEALTH',       ll: [19.13521, 72.81406]},
+    {name: 'Kokilaben Dhirubhai Ambani Hospital', cat: 'HEALTH',      ll: [19.13126, 72.82467], list: '890 m'},
     {name: 'DMart',                              cat: 'LEISURE',      ll: [19.13630, 72.81062]},
+    {name: 'Rajiv Gandhi Institute of Technology', cat: 'EDUCATION',  ll: [19.12139, 72.82390]},
+    {name: 'Thunga Hospital',                    cat: 'HEALTH',       ll: [19.12115, 72.82697]},
+    {name: 'Crystal Point Mall',                 cat: 'LEISURE',      ll: [19.13080, 72.83080]},
+    {name: "Bhavan's College",                   cat: 'EDUCATION',    ll: [19.12544, 72.83605]},
   ];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt = m => m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(1) + ' km';
@@ -157,7 +157,7 @@
   }).addTo(map);
   map.attributionControl.setPrefix(false);
   PLACES.forEach(p => p.d = map.distance(HOME.ll, p.ll));
-  PLACES.sort((a, b) => a.d - b.d);
+  // list order and list distances stay exactly as designed (no re-sort)
 
   // radius circles + labels
   [500, 1000].forEach(r => {
@@ -183,7 +183,7 @@
   // ---------------- sidebar ----------------
   const pills = document.getElementById('pills'), list = document.getElementById('list');
   pills.innerHTML = CATS.map((c, i) => `<button type="button" data-c="${c}" aria-pressed="${i === 0}">${c}</button>`).join('');
-  list.innerHTML = PLACES.map((p, i) => `<li data-c="${p.cat}"><button type="button" data-i="${i}"><span><span class="n">${esc(p.name)}</span><span class="c">${p.cat}</span></span><span class="d">${fmt(p.d)}</span></button></li>`).join('');
+  list.innerHTML = PLACES.map((p, i) => `<li data-c="${p.cat}"><button type="button" data-i="${i}"><span><span class="n">${esc(p.name)}</span><span class="c">${p.cat}</span></span><span class="d">${p.list || fmt(p.d)}</span></button></li>`).join('');
 
   let cat = 'ALL';
   pills.addEventListener('click', e => {
