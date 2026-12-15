@@ -56,6 +56,7 @@
   /* black & gold everywhere: the filter sits on the tile pane, so every tile at every zoom (and every world copy) gets it; markers and lines are not touched */
   .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.78) contrast(1.35) sepia(1) saturate(2.4) hue-rotate(-10deg); }
   .leaflet-tile { background: var(--black); }
+  .leaflet-tile-container img.leaflet-tile { width: 256.6px !important; height: 256.6px !important; } /* hides hairline seams between tiles */
   .leaflet-control-zoom a { background: rgba(13,13,13,.9) !important; color: var(--gold) !important; border-color: rgba(212,175,55,.35) !important; }
   .leaflet-control-zoom a:hover { background: var(--gold) !important; color: #0b0b0b !important; }
   .leaflet-control-attribution { background: rgba(11,11,11,.75) !important; color: rgba(243,238,226,.45) !important; font-size: 10px; }
