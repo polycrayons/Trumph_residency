@@ -27,11 +27,19 @@
   .door + .door { border-left: 1px solid rgba(201,164,92,.45); }
 
   .bg { position: absolute; inset: 0; background-size: cover; background-position: center; transform: scale(1.08); transition: transform 1.6s cubic-bezier(.2,.7,.2,1), filter 1s; filter: brightness(.55) saturate(.95); }
-  .door:hover .bg, .door:focus-visible .bg { transform: scale(1.02); filter: brightness(.75) saturate(1.05); }
+  .door:hover .bg:not(.nt), .door:focus-visible .bg:not(.nt) { transform: scale(1.02); filter: brightness(.75) saturate(1.05); }
   .web .bg { background-image: url(img/tower-night.webp); background-position: 50% 35%; }
   /* the 360 side: a real panorama of the lobby, sliding sideways forever */
-  .pan .bg { background-image: url(pano/07D516CE_0827_E116_4184_3E554800152F_md.webp); background-size: auto 100%; background-repeat: repeat-x; animation: turn 70s linear infinite; }
-  @keyframes turn { to { background-position: -400vh 50%; } }
+  /* the 360 side: the top-floor aerial 360, turning slowly while day melts into night and back */
+  .pan .bg { background-image: url(pano/713D45FC_6C68_B549_41CB_16A2E315B6C7_md.webp); background-size: auto 165%; background-position: 0 52%; background-repeat: repeat-x; animation: turn 90s linear infinite; }
+  .pan .bg.nt { background-image: url(pano/20006677_3E25_FBC4_41CF_AEE074346F63_md.webp); opacity: 0; animation: turn 90s linear infinite, dusk 18s ease-in-out infinite; }
+  .door:hover .bg.nt, .door:focus-visible .bg.nt { filter: brightness(.95) saturate(1.05); }
+  @keyframes turn { to { background-position: -330vh 52%; } }
+  @keyframes dusk { 0%, 22% { opacity: 0; } 45%, 72% { opacity: 1; } 95%, 100% { opacity: 0; } }
+  .tod { position: absolute; z-index: 2; top: 96px; right: clamp(24px, 4vw, 56px); display: flex; align-items: center; gap: 10px; font-size: 10px; letter-spacing: .3em; text-transform: uppercase; color: rgba(243,238,226,.8); }
+  .tod span { position: relative; width: 46px; height: 1px; background: rgba(232,204,138,.35); }
+  .tod span::after { content: ""; position: absolute; top: -3px; left: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--gold-hi); box-shadow: 0 0 10px var(--gold-hi); animation: dot 18s ease-in-out infinite; }
+  @keyframes dot { 0%, 22% { left: 0; } 45%, 72% { left: 39px; } 95%, 100% { left: 0; } }
   .shade { position: absolute; inset: 0; background: linear-gradient(transparent 35%, rgba(7,10,10,.92)); }
 
   .txt { position: relative; z-index: 2; max-width: 440px; display: grid; gap: 14px; opacity: 0; transform: translateY(24px); animation: up 1.1s cubic-bezier(.2,.7,.2,1) forwards; }
@@ -62,7 +70,8 @@
     .doors:hover .door, .doors .door:hover { flex-grow: 1; }
     .top { padding: 16px; } .top img { height: 40px; }
     .web .txt { padding-top: 70px; }
-    .ring { width: 84px; height: 84px; margin: -42px 0 0 -42px; font-size: 22px; top: 40%; }
+    .tod { top: 18px; }
+    .ring { width: 84px; height: 84px; margin: -42px 0 0 -42px; font-size: 22px; top: 30%; }
     p { font-size: 14px; }
     .go { height: 46px; }
   }
@@ -82,12 +91,13 @@
       </div>
     </a>
     <a class="door pan" href="experience.html" aria-label="360 degree experience">
-      <div class="bg"></div><div class="shade"></div>
+      <div class="bg"></div><div class="bg nt"></div><div class="shade"></div>
+      <div class="tod" aria-hidden="true">Day <span></span> Night</div>
       <span class="ring">360°</span>
       <div class="txt">
         <span class="k">360° experience</span>
         <h2>Step <em>inside</em></h2>
-        <p>Walk through every home, the lobby and the pool in 360°, by day or night, and in VR.</p>
+        <p>See the whole horizon from the top floor, from day to night, then walk through every home in 360°.</p>
         <span class="go">Start 360° tour <i>→</i></span>
       </div>
     </a>
