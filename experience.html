@@ -844,6 +844,7 @@ body.xp #dPages,body.xp .d-web{display:none}
 .hgal.acc .slide.on figcaption{opacity:1;transform:none;transition:opacity .5s .35s,transform .5s .35s}
 @media (max-width:760px){.hgal.acc .pin{padding:96px 0 50px!important}.hgal.acc .track{flex-direction:column!important;height:78vh!important;padding:0 16px!important;gap:6px!important}.hgal.acc .slide{width:100%!important;flex-basis:0!important}}
 .t-page .hgal.acc .pin{padding:0 0 40px!important}.t-page .hgal.acc .track{height:min(62vh,600px)!important}
+#xLoc .locframe{position:absolute;inset:0;width:100%;height:100%;border:0;z-index:20;background:#0b0b0b}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
 <script>/* Google Maps key for the Location map. Paste it between the quotes. Empty = built-in map. */
@@ -1086,6 +1087,7 @@ window.TR_GMAPS_KEY = "";</script>
 </section>
 
 <section class="x-layer x-scene" id="xLoc" aria-label="Location">
+  <iframe class="locframe" id="xLocFrame" title="Neighbourhood map" data-src="map.html"></iframe>
   <div id="xMapV"></div>
   <div class="fade"></div>
   <div class="panel x-rise">
@@ -2038,7 +2040,7 @@ function xGo(k, ev){
   wipe(() => {
     closePage();
     if (k === 'tower') showLayer('xTower');
-    else if (k === 'loc') { showLayer('xLoc'); xLocHome(false); }
+    else if (k === 'loc') { showLayer('xLoc'); const f = $('xLocFrame'); if (!f.src) f.src = f.dataset.src; }
     else if (k === 'res') showLayer('xRes');
     else if (k === 'floor') showLayer('xFloor');
     else if (k === 'lobby') toTour(LOBBY);
