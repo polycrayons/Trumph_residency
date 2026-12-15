@@ -152,7 +152,7 @@
          color: var(--gold-hi); font: 500 10px var(--body); letter-spacing: .22em; text-transform: uppercase; text-decoration: none; cursor: pointer; }
   .hud .x { position: absolute; right: 10px; top: 8px; width: 28px; height: 28px; border: 0; background: none; color: var(--gold); font-size: 20px; cursor: pointer; }
   .tool[hidden] { display: none; }
-  .home-tip { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #FF6B00 !important; font: 500 12px var(--body); letter-spacing: .28em;
+  .home-tip { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #00E676 !important; font: 500 12px var(--body); letter-spacing: .28em;
               text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 8px #000; }
   .home-tip::before { display: none; }
 
@@ -166,6 +166,10 @@
     .hint { display: none; } .hud { left: 10px; bottom: 24px; width: calc(100% - 150px); padding: 12px 16px 12px 18px; } .hud b { font-size: 18px; }
     .tools { flex-wrap: wrap; justify-content: flex-end; max-width: 70%; } .tool { height: 40px; padding: 0 14px; } .mode { top: 64px; left: 12px; }
   }
+  /* embedded in the 360 Experience: keep clear of its TRUMP | MENU header */
+  html.embedded aside { padding-top: 92px; }
+  html.embedded .tools, html.embedded .mode { top: 84px; }
+  @media (max-width: 820px) { html.embedded aside { padding-top: 20px; } html.embedded .tools { top: 70px; } html.embedded .mode { top: 120px; } }
 </style>
 </head>
 <body>
@@ -207,6 +211,7 @@
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
+if (window.self !== window.top) document.documentElement.classList.add('embedded');
 {
   // ======================================================================
   //  ONE master data set, used by 3D, the 2D toggle, the orbit and the
@@ -472,6 +477,12 @@
       // PINS: native circle layers welded to the ground (halo, dark ring with gold/green stroke, bright core)
       map.addSource('pins', {type: 'geojson', data: placesGJ});
       map.addSource('home', {type: 'geojson', data: homeGJ});
+      map.addLayer({id: 'pin-wave', type: 'circle', source: 'pins', filter: isSel(),
+        paint: {'circle-radius': 10, 'circle-color': ACCENT, 'circle-opacity': 0, 'circle-blur': .7,
+                'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
+      map.addLayer({id: 'pin-pulse2', type: 'circle', source: 'pins', filter: isSel(),
+        paint: {'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ACCENT, 'circle-stroke-width': 2.5, 'circle-stroke-opacity': 0,
+                'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
       map.addLayer({id: 'pin-pulse', type: 'circle', source: 'pins', filter: isSel(),
         paint: {'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ACCENT, 'circle-stroke-width': 2, 'circle-stroke-opacity': 0,
                 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
@@ -495,9 +506,9 @@
       map.addLayer({id: 'home-dot', type: 'circle', source: 'home',
         paint: {'circle-radius': rad(5, 7, 9, 11), 'circle-color': '#fff6d8', 'circle-stroke-color': GOLD, 'circle-stroke-width': 3, 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport'}});
       map.addLayer({id: 'home-label', type: 'symbol', source: 'home',
-        layout: {'text-field': 'TRUMP RESIDENCY', 'text-font': FONT, 'text-size': 13, 'text-letter-spacing': .28, 'text-anchor': 'bottom', 'text-offset': [0, -3.5],
+        layout: {'text-field': 'TRUMP RESIDENCY', 'text-font': FONT, 'text-size': 13, 'text-letter-spacing': .28, 'text-anchor': 'bottom', 'text-offset': [0, -0.4],
                  'text-allow-overlap': true, 'text-ignore-placement': true},
-        paint: {'text-color': '#FF6B00', 'text-halo-color': '#000000', 'text-halo-width': 2, 'text-translate-anchor': 'viewport', 'text-translate': [0, 0]}});
+        paint: {'text-color': '#00E676', 'text-halo-color': '#000000', 'text-halo-width': 2, 'text-translate-anchor': 'viewport', 'text-translate': [0, 0]}});
       liftLabel();
     });
 
@@ -508,13 +519,13 @@
       let dx = 0, dy = 0;
       if (!flat) {
         try {
-          const M = map.transform.customLayerMatrix(), m0 = maplibregl.MercatorCoordinate.fromLngLat(HOME, 0), m1 = maplibregl.MercatorCoordinate.fromLngLat(HOME, TOWER_H + 14);
+          const M = map.transform.customLayerMatrix(), m0 = maplibregl.MercatorCoordinate.fromLngLat(HOME, 0), m1 = maplibregl.MercatorCoordinate.fromLngLat(HOME, TOWER_H + 5);
           const cv = map.getCanvas(), pr = m => { const x = M[0]*m.x + M[4]*m.y + M[8]*m.z + M[12], y = M[1]*m.x + M[5]*m.y + M[9]*m.z + M[13], w = M[3]*m.x + M[7]*m.y + M[11]*m.z + M[15];
             return [(x / w + 1) / 2 * cv.clientWidth, (1 - y / w) / 2 * cv.clientHeight]; };
           const a = pr(m0), b = pr(m1); dx = b[0] - a[0]; dy = b[1] - a[1];
           if (!isFinite(dx) || !isFinite(dy)) throw 0;
         } catch (e) {
-          dx = 0; dy = -(TOWER_H + 14) * 512 * 2 ** map.getZoom() / (40075016.686 * Math.cos(HOME[1] * R)) * Math.sin(map.getPitch() * R);
+          dx = 0; dy = -(TOWER_H + 5) * 512 * 2 ** map.getZoom() / (40075016.686 * Math.cos(HOME[1] * R)) * Math.sin(map.getPitch() * R);
         }
       }
       if (Math.abs(dx - lastLift[0]) > .5 || Math.abs(dy - lastLift[1]) > .5) { lastLift = [dx, dy]; map.setPaintProperty('home-label', 'text-translate', lastLift); }
@@ -530,8 +541,10 @@
     // repaint pins for the current selection / accent colour
     function paintPins(){
       if (!map.getLayer('pin-ring')) return;
-      map.setFilter('pin-pulse', isSel());
+      ['pin-pulse', 'pin-pulse2', 'pin-wave'].forEach(id => map.setFilter(id, cat === 'ALL' ? isSel() : ['all', ['==', ['get', 'cat'], cat], isSel()]));
       map.setPaintProperty('pin-pulse', 'circle-stroke-color', ACCENT);
+      map.setPaintProperty('pin-pulse2', 'circle-stroke-color', ACCENT);
+      map.setPaintProperty('pin-wave', 'circle-color', ACCENT);
       map.setPaintProperty('pin-halo', 'circle-color', pinColor());
       map.setPaintProperty('pin-halo', 'circle-opacity', ['case', isSel(), .45, .2]);
       map.setPaintProperty('pin-ring', 'circle-stroke-color', pinColor());
@@ -546,9 +559,14 @@
     let pulsing = false;
     function pulse(t){
       if (sel === null || !map.getLayer('pin-pulse')) { pulsing = false; return; }
-      const k = (t % 1600) / 1600;
-      map.setPaintProperty('pin-pulse', 'circle-radius', 10 + k * 22);
-      map.setPaintProperty('pin-pulse', 'circle-stroke-opacity', .9 * (1 - k));
+      // green wave: two rings half a beat apart, plus a soft glow that swells and fades
+      const k = (t % 2000) / 2000, k2 = (k + .5) % 1, e = x => 1 - (1 - x) ** 2;
+      map.setPaintProperty('pin-pulse', 'circle-radius', 9 + e(k) * 34);
+      map.setPaintProperty('pin-pulse', 'circle-stroke-opacity', .95 * (1 - k));
+      map.setPaintProperty('pin-pulse2', 'circle-radius', 9 + e(k2) * 34);
+      map.setPaintProperty('pin-pulse2', 'circle-stroke-opacity', .95 * (1 - k2));
+      map.setPaintProperty('pin-wave', 'circle-radius', 12 + e(k) * 26);
+      map.setPaintProperty('pin-wave', 'circle-opacity', .35 * (1 - k));
       requestAnimationFrame(pulse);
     }
 
@@ -622,7 +640,7 @@
       },
       filter(c){ const f = c === 'ALL' ? null : ['==', ['get', 'cat'], c];
         ['pin-halo', 'pin-ring', 'pin-core', 'pin-label'].forEach(id => map.getLayer(id) && map.setFilter(id, f));
-        if (map.getLayer('pin-pulse')) map.setFilter('pin-pulse', f ? ['all', f, isSel()] : isSel()); },
+        ['pin-pulse', 'pin-pulse2', 'pin-wave'].forEach(id => map.getLayer(id) && map.setFilter(id, f ? ['all', f, isSel()] : isSel())); },
       fit(pts){ eng.stopOrbit(); const b = new maplibregl.LngLatBounds(pts[0], pts[0]); pts.forEach(q => b.extend(q));
         map.fitBounds(b, {padding: innerWidth > 820 ? 110 : 50, pitch: flat ? 0 : 55, bearing: flat ? 0 : -25, maxZoom: 16, duration: 1400}); },
       startOrbit(){ if (orbiting) return; orbiting = true; lastT = 0; orbitBtn.setAttribute('aria-pressed', 'true');
@@ -681,13 +699,17 @@
       L.circleMarker(ll(HOME), {radius: 7, color: GOLD, weight: 3, fillColor: '#fff6d8', fillOpacity: 1, interactive: false}).addTo(map)
         .bindTooltip('TRUMP RESIDENCY', {permanent: true, direction: 'top', offset: [0, -10], className: 'home-tip'});
       const dots = PLACES.map((p, i) => L.circleMarker(ll(p.ll), {radius: 7, color: GOLD, weight: 2, fillColor: '#0a0a0a', fillOpacity: 1}).on('click', () => eng.select(i)).addTo(map));
-      let line = null, orbiting = false;
+      let line = null, orbiting = false, wave = null, waveRaf = 0;
+      function startWave(p){ if (wave) map.removeLayer(wave); cancelAnimationFrame(waveRaf);
+        wave = L.circleMarker(ll(p.ll), {radius: 10, color: ACCENT, weight: 2.5, fill: true, fillColor: ACCENT, fillOpacity: .2, interactive: false}).addTo(map);
+        (function f(t){ if (!wave) return; const k = (t % 2000) / 2000; wave.setRadius(10 + k * 30); wave.setStyle({color: ACCENT, fillColor: ACCENT, opacity: 1 - k, fillOpacity: .3 * (1 - k)}); waveRaf = requestAnimationFrame(f); })(performance.now()); }
+      function stopWave(){ cancelAnimationFrame(waveRaf); if (wave) { map.removeLayer(wave); wave = null; } }
       const pad = innerWidth > 820 ? {padding: [90, 90]} : {padding: [40, 40]};
       const paint = () => dots.forEach((d, i) => d.setStyle(i === sel ? {color: ACCENT, weight: 3, radius: 10, fillColor: '#eafff3'} : {color: GOLD, weight: 2, radius: 7, fillColor: '#0a0a0a'}));
       const eng = {
-        clear(){ req++; sel = null; if (line) { map.removeLayer(line); line = null; } hideHUD(); markSelected(null); paint(); },
+        clear(){ req++; sel = null; stopWave(); if (line) { map.removeLayer(line); line = null; } hideHUD(); markSelected(null); paint(); },
         select(i){
-          eng.stopOrbit(); eng.clear(); const my = req, p = PLACES[i]; sel = i; markSelected(i); paint(); placeHUD(p, null);
+          eng.stopOrbit(); eng.clear(); const my = req, p = PLACES[i]; sel = i; markSelected(i); paint(); startWave(p); placeHUD(p, null);
           map.flyToBounds([ll(HOME), ll(p.ll)], {...pad, duration: 1.2, maxZoom: 17});
           route(p.ll).then(x => { if (my !== req) return; const c = x.coords.map(ll);
             line = L.layerGroup([L.polyline(c, {color: ACCENT, weight: 10, opacity: .35, interactive: false}), L.polyline(c, {color: ACCENT, weight: 4, className: 'lf-route', interactive: false})]).addTo(map);
