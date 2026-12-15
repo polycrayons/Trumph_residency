@@ -53,7 +53,7 @@
 
   /* ---------- right map (65%) ---------- */
   main { flex: 1; position: relative; background: var(--black); }
-  #map { position: absolute; inset: 0; background: var(--black); }
+  #map { position: absolute; inset: 0; background: var(--black); z-index: 0; isolation: isolate; }
   .vignette { position: absolute; inset: 0; pointer-events: none; z-index: 1; background: radial-gradient(ellipse at 50% 55%, transparent 50%, rgba(0,0,0,.7) 100%); }
   .loading { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; pointer-events: none; transition: opacity .6s; }
   .loading span { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(212,175,55,.25); border-top-color: var(--gold); animation: spin 1s linear infinite; }
