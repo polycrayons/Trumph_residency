@@ -2196,7 +2196,7 @@ $('xEnter').onclick = () => { $('xIntro').classList.add('leave'); setTimeout(() 
   let G = null;
   (function(){
     const KEY = (window.TR_GMAPS_KEY || '').trim();
-    if (!KEY) { if (!/claude|anthropic|^localhost$|^127\./.test(location.hostname)) embed(); return; }
+    if (!KEY) return;
     const STYLE = [
       {elementType:'geometry',stylers:[{color:'#0d1110'}]},{elementType:'labels.text.fill',stylers:[{color:'#a8977a'}]},{elementType:'labels.text.stroke',stylers:[{color:'#070a0a'},{weight:3}]},
       {featureType:'administrative',elementType:'geometry',stylers:[{visibility:'off'}]},{featureType:'administrative.locality',elementType:'labels.text.fill',stylers:[{color:'#e8cc8a'}]},
