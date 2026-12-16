@@ -793,7 +793,12 @@ body.xp #dPages,body.xp .d-web{display:none}
 #xFloor .dbg-band{fill:rgba(0,230,118,.06);stroke:rgba(0,230,118,.7);stroke-width:1}
 #xFloor .dbg-num{fill:#fff;font:600 18px var(--body);paint-order:stroke;stroke:#000;stroke-width:3}
 #xFloor .dbg-h{fill:#ff6b00;stroke:#000;stroke-width:1.5;cursor:grab}
-.x-dbg{position:absolute;z-index:7;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:14px;align-items:center;padding:10px 16px;border:1px solid #ff6b00;border-radius:10px;background:rgba(0,0,0,.85);font-size:12px;color:#fff;max-width:calc(100% - 32px)}
+#xFloor .dbg-h.sel{fill:#00e676}
+#xFloor .dbg-line{fill:none;stroke:transparent;cursor:copy}
+#xFloor.dbg .tw{transition:none}
+#xFloor.dbg .txt,#xFloor.dbg .side{display:none}
+.x-dbg .grp{display:flex;gap:6px;align-items:center}.x-dbg .grp i{font-style:normal;min-width:42px;text-align:center}
+.x-dbg{position:absolute;z-index:7;left:50%;bottom:18px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:10px 14px;align-items:center;padding:10px 16px;border:1px solid #ff6b00;border-radius:10px;background:rgba(0,0,0,.85);font-size:12px;color:#fff;max-width:calc(100% - 32px)}
 .x-dbg button{background:#ff6b00;border:0;border-radius:6px;padding:6px 10px;color:#000;font:600 12px var(--body);cursor:pointer}
 #xFloor .side{z-index:1;position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,8,10,.95) 0,rgba(5,8,10,.6) 28%,transparent 45%,transparent 70%,rgba(5,8,10,.7));pointer-events:none}
 #xFloor .txt{z-index:3;position:absolute;left:clamp(20px,6vw,96px);top:50%;transform:translateY(-50%);max-width:min(380px,calc(100vw - 40px));display:grid;gap:18px}
@@ -2284,37 +2289,37 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-x^="
 (function(){
   const svg = $('xTwSvg'), band = $('xBand'), edge = $('xEdge'), pop = $('xPop'), sec = $('xFloor');
   // FLOOR LINES, traced on the render, bottom to top. Line k is the base of floor 9+k; line k+1 is its top.
-  // Each line has 5 points: left outer edge, left face, spine (near corner), right face, right outer edge.
+  // Each line runs left outer edge → spine (near corner) → right outer edge, with 9 dots (any number works).
   // Upper lines (balcony floors) use the wider cantilevered right edge; lower lines stop at the recessed facade.
   // Edit live with ?debug=floors (drag the dots, then "Copy lines").
   const LINES = [
-    [[447,1126],[520,1095],[575,1097],[700,1110],[758,1116]],
-    [[445,1093],[522,1055],[572,1052],[700,1072],[758,1077]],
-    [[445,1055],[520,1019],[576,1013],[700,1034],[758,1040]],
-    [[445,1013],[520,977],[575,979],[700,994],[758,1001]],
-    [[447,975],[520,936],[575,938],[700,954],[758,961]],
-    [[442,944],[520,894],[575,896],[700,914],[758,922]],
-    [[442,907],[520,852],[575,854],[700,874],[758,883]],
-    [[444,874],[520,810],[586,792],[700,833],[758,843]],
-    [[447,829],[548,776],[600,731],[700,784],[774,820]],
-    [[449,790],[548,737],[597,695],[700,743],[774,780]],
-    [[445,757],[548,696],[600,648],[700,703],[771,749]],
-    [[445,726],[548,655],[595,611],[700,662],[776,705]],
-    [[449,681],[548,615],[590,562],[700,622],[776,667]],
-    [[451,641],[548,573],[595,522],[700,581],[773,629]],
-    [[445,601],[548,532],[600,479],[700,541],[776,588]],
-    [[445,566],[548,491],[600,430],[700,501],[773,552]],
-    [[452,522],[548,450],[600,388],[700,461],[774,519]],
-    [[449,486],[548,409],[597,348],[700,420],[773,479]],
-    [[447,456],[548,369],[592,303],[700,380],[774,439]],
-    [[445,423],[548,328],[602,259],[700,340],[778,402]],
-    [[442,390],[548,287],[602,218],[700,298],[776,362]]
+    [[447,1126],[484,1110],[520,1095],[548,1096],[575,1097],[638,1104],[700,1110],[729,1113],[758,1116]],
+    [[445,1093],[484,1074],[522,1055],[547,1054],[572,1052],[636,1062],[700,1072],[729,1074],[758,1077]],
+    [[445,1055],[482,1037],[520,1019],[548,1016],[576,1013],[638,1024],[700,1034],[729,1037],[758,1040]],
+    [[445,1013],[482,995],[520,977],[548,978],[575,979],[638,986],[700,994],[729,998],[758,1001]],
+    [[447,975],[484,956],[520,936],[548,937],[575,938],[638,946],[700,954],[729,958],[758,961]],
+    [[442,944],[481,919],[520,894],[548,895],[575,896],[638,905],[700,914],[729,918],[758,922]],
+    [[442,907],[481,880],[520,852],[548,853],[575,854],[638,864],[700,874],[729,878],[758,883]],
+    [[444,874],[482,842],[520,810],[553,801],[586,792],[643,812],[700,833],[729,838],[758,843]],
+    [[447,829],[498,802],[548,776],[574,754],[600,731],[650,758],[700,784],[737,802],[774,820]],
+    [[449,790],[498,764],[548,737],[572,716],[597,695],[648,719],[700,743],[737,762],[774,780]],
+    [[445,757],[496,726],[548,696],[574,672],[600,648],[650,676],[700,703],[736,726],[771,749]],
+    [[445,726],[496,690],[548,655],[572,633],[595,611],[648,636],[700,662],[738,684],[776,705]],
+    [[449,681],[498,648],[548,615],[569,588],[590,562],[645,592],[700,622],[738,644],[776,667]],
+    [[451,641],[500,607],[548,573],[572,548],[595,522],[648,552],[700,581],[736,605],[773,629]],
+    [[445,601],[496,566],[548,532],[574,506],[600,479],[650,510],[700,541],[738,564],[776,588]],
+    [[445,566],[496,528],[548,491],[574,460],[600,430],[650,466],[700,501],[736,526],[773,552]],
+    [[452,522],[500,486],[548,450],[574,419],[600,388],[650,424],[700,461],[737,490],[774,519]],
+    [[449,486],[498,448],[548,409],[572,378],[597,348],[648,384],[700,420],[736,450],[773,479]],
+    [[447,456],[498,412],[548,369],[570,336],[592,303],[646,342],[700,380],[737,410],[774,439]],
+    [[445,423],[496,376],[548,328],[575,294],[602,259],[651,300],[700,340],[739,371],[778,402]],
+    [[442,390],[495,338],[548,287],[575,252],[602,218],[651,258],[700,298],[738,330],[776,362]]
   ];
-  const SPINE = 2;
-  const PODIUM = [[462,1152],[488,1141],[530,1134],[580,1132],[640,1135],[700,1141],[760,1150],[812,1162],[812,1432],[461,1428],[462,1360]];
+  const spineOf = P => P.reduce((b, p) => Math.abs(p[0] - 590) < Math.abs(b[0] - 590) ? p : b);
+  const PODIUM = [[462,1152],[475,1146],[488,1141],[509,1138],[530,1134],[555,1133],[580,1132],[610,1134],[640,1135],[670,1138],[700,1141],[730,1146],[760,1150],[786,1156],[812,1162],[812,1297],[812,1432],[636,1430],[461,1428],[462,1394],[462,1360],[462,1256]];
   const FIRST = 9, LAST = FIRST + LINES.length - 2;
   const polyOf = f => f === 0 ? PODIUM : [...LINES[f - FIRST + 1], ...LINES[f - FIRST].slice().reverse()];
-  const edgeOf = f => f === 0 ? [] : [LINES[f - FIRST + 1][SPINE], LINES[f - FIRST][SPINE]];
+  const edgeOf = f => f === 0 ? [] : [spineOf(LINES[f - FIRST + 1]), spineOf(LINES[f - FIRST])];
   const inside = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j];
     if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
   const floorAt = (x, y) => { if (inside(x, y, PODIUM)) return 0; for (let f = FIRST; f <= LAST; f++) if (inside(x, y, polyOf(f))) return f; return null; };
@@ -2359,39 +2364,110 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-x^="
     const key = b.dataset.x === 'vAmen' ? 'Amenity Level Floor' : viewFor(+b.dataset.x.slice(2)); wipe(() => toTour(D.views[key].Day['360']), e); }, true);
 
   // ---------- calibration mode: ?debug=floors ----------
+  // Drag dots · double-click a line to add a dot there · right-click a dot to remove it · "More dots" adds a dot between every pair
+  // Zoom: mouse wheel / pinch / + − buttons · Pan: drag empty space (or hold Space and drag) · Shift + arrows nudge the last dot by 1 px
   const DEBUG = new URLSearchParams(location.search).get('debug') === 'floors';
   if (!DEBUG) return;
-  const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g'); g.id = 'xDbg'; svg.appendChild(g);
+  sec.classList.add('dbg');
+  const twEl = $('xTw'), NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g'); g.id = 'xDbg'; svg.appendChild(g);
   const panel = document.createElement('div'); panel.className = 'x-dbg';
-  panel.innerHTML = '<b>Floor calibration</b><span id="xDbgRead">Drag a dot. Shift + arrow keys nudge the last one.</span><button type="button" id="xDbgCopy">Copy lines</button>';
+  panel.innerHTML = '<b>Floor calibration</b><span id="xDbgRead">Wheel to zoom · drag empty space to pan · double-click a line to add a dot · right-click a dot to remove it</span>'
+    + '<span class="grp"><button type="button" data-z="out">−</button><i id="xDbgZ">100%</i><button type="button" data-z="in">+</button><button type="button" data-z="fit">Fit</button></span>'
+    + '<button type="button" id="xDbgMore">More dots</button><button type="button" id="xDbgCopy">Copy lines</button>';
   sec.appendChild(panel);
-  let last = null;
-  function render(){
-    g.innerHTML = '';
-    for (let f = FIRST; f <= LAST; f++) {
-      const p = document.createElementNS(NS, 'polygon'); p.setAttribute('points', str(polyOf(f))); p.setAttribute('class', 'dbg-band'); g.appendChild(p);
-      const t = document.createElementNS(NS, 'text'), s = LINES[f - FIRST + 1][4], q = LINES[f - FIRST][4];
-      t.setAttribute('x', 800); t.setAttribute('y', (s[1] + q[1]) / 2 + 6); t.setAttribute('class', 'dbg-num'); t.textContent = f; g.appendChild(t);
-    }
-    const p0 = document.createElementNS(NS, 'polygon'); p0.setAttribute('points', str(PODIUM)); p0.setAttribute('class', 'dbg-band'); g.appendChild(p0);
-    const handles = (arr, kind) => arr.forEach((pts, li) => (kind === 'pod' ? [pts] : pts).forEach((q, pi) => {
-      const c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', q[0]); c.setAttribute('cy', q[1]); c.setAttribute('r', 5); c.setAttribute('class', 'dbg-h');
-      c.dataset.k = kind; c.dataset.l = li; c.dataset.p = kind === 'pod' ? 0 : pi; g.appendChild(c); }));
-    handles(LINES, 'line'); handles(PODIUM, 'pod');
+  let last = null, Z = 1, TX = 0, TY = 0;
+  const applyZoom = () => { twEl.style.transform = `translate(${TX}px,${TY}px) scale(${Z})`; $('xDbgZ').textContent = Math.round(Z * 100) + '%'; render(); };
+  function zoomAt(k, cx, cy){   // keep the image point under (cx, cy) fixed while zooming
+    const r = twEl.getBoundingClientRect(), nz = Math.max(1, Math.min(12, Z * k));
+    const ox = (cx - r.left) / Z, oy = (cy - r.top) / Z;              // point in unzoomed box px
+    TX += (cx - r.left) - ox * nz; TY += (cy - r.top) - oy * nz; TX -= 0; Z = nz;
+    if (Z === 1) { TX = 0; TY = 0; }
+    applyZoom();
   }
-  const ref = c => c.dataset.k === 'pod' ? PODIUM[+c.dataset.l] : LINES[+c.dataset.l][+c.dataset.p];
-  const label = c => c.dataset.k === 'pod' ? `podium point ${c.dataset.l}` : `line ${c.dataset.l} (base of floor ${FIRST + +c.dataset.l}) point ${c.dataset.p}`;
-  function report(c){ const q = ref(c); $('xDbgRead').textContent = `${label(c)}: [${Math.round(q[0])}, ${Math.round(q[1])}]`; console.log(label(c), JSON.stringify(q.map(Math.round))); }
-  let drag = null;
-  svg.addEventListener('pointerdown', e => { const c = e.target.closest('.dbg-h'); if (!c) return; e.preventDefault(); drag = c; last = c; svg.setPointerCapture(e.pointerId); });
-  svg.addEventListener('pointermove', e => { if (!drag) return; const q = ref(drag), [x, y] = pt(e); q[0] = Math.round(x); q[1] = Math.round(y); render(); report(drag);
-    drag = g.querySelector(`.dbg-h[data-k="${drag.dataset.k}"][data-l="${drag.dataset.l}"][data-p="${drag.dataset.p}"]`); last = drag; });
-  svg.addEventListener('pointerup', () => { drag = null; });
-  addEventListener('keydown', e => { if (!last || !e.shiftKey || !e.key.startsWith('Arrow')) return; e.preventDefault(); const q = ref(last);
+  twEl.style.transformOrigin = '0 0'; twEl.style.willChange = 'transform';
+  const S = () => { const r = svg.getBoundingClientRect(); return 1333 / r.width; };   // image px per screen px
+  function render(){
+    const k = S(); g.innerHTML = '';
+    for (let f = FIRST; f <= LAST; f++) {
+      const p = document.createElementNS(NS, 'polygon'); p.setAttribute('points', str(polyOf(f))); p.setAttribute('class', 'dbg-band'); p.style.strokeWidth = k; g.appendChild(p);
+      const t = document.createElementNS(NS, 'text'), s = LINES[f - FIRST + 1].at(-1), q = LINES[f - FIRST].at(-1);
+      t.setAttribute('x', Math.max(s[0], q[0]) + 14 * k); t.setAttribute('y', (s[1] + q[1]) / 2 + 6 * k); t.setAttribute('class', 'dbg-num'); t.style.fontSize = 16 * k + 'px'; t.style.strokeWidth = 3 * k; t.textContent = f; g.appendChild(t);
+    }
+    const p0 = document.createElementNS(NS, 'polygon'); p0.setAttribute('points', str(PODIUM)); p0.setAttribute('class', 'dbg-band'); p0.style.strokeWidth = k; g.appendChild(p0);
+    // invisible fat lines to catch double-clicks for adding a dot
+    LINES.forEach((pts, li) => { const pl = document.createElementNS(NS, 'polyline'); pl.setAttribute('points', str(pts)); pl.setAttribute('class', 'dbg-line'); pl.style.strokeWidth = 10 * k; pl.dataset.k = 'line'; pl.dataset.l = li; g.appendChild(pl); });
+    const pp = document.createElementNS(NS, 'polygon'); pp.setAttribute('points', str(PODIUM)); pp.setAttribute('class', 'dbg-line'); pp.style.strokeWidth = 10 * k; pp.dataset.k = 'pod'; g.appendChild(pp);
+    const dot = (q, kind, li, pi) => { const c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', q[0]); c.setAttribute('cy', q[1]); c.setAttribute('r', 5 * k);
+      c.style.strokeWidth = 1.5 * k; c.setAttribute('class', 'dbg-h' + (last && last.dataset.k === kind && +last.dataset.l === li && +last.dataset.p === pi ? ' sel' : ''));
+      c.dataset.k = kind; c.dataset.l = li; c.dataset.p = pi; g.appendChild(c); };
+    LINES.forEach((pts, li) => pts.forEach((q, pi) => dot(q, 'line', li, pi)));
+    PODIUM.forEach((q, pi) => dot(q, 'pod', 0, pi));
+    if (last) last = g.querySelector(`.dbg-h[data-k="${last.dataset.k}"][data-l="${last.dataset.l}"][data-p="${last.dataset.p}"]`);
+  }
+  const arr = c => c.dataset.k === 'pod' ? PODIUM : LINES[+c.dataset.l];
+  const ref = c => arr(c)[+c.dataset.p];
+  const label = c => c.dataset.k === 'pod' ? `podium dot ${c.dataset.p}` : `line ${c.dataset.l} (base of floor ${FIRST + +c.dataset.l}) dot ${c.dataset.p}`;
+  function report(c){ if (!c) return; const q = ref(c); $('xDbgRead').textContent = `${label(c)}: [${Math.round(q[0])}, ${Math.round(q[1])}]`; }
+  // insert a dot on the nearest segment of a line (or the podium outline)
+  function addDot(A, x, y, closed){
+    let best = 0, bd = 1e9; const n = A.length;
+    for (let i = 0; i < (closed ? n : n - 1); i++) { const a = A[i], b = A[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
+      if (d < bd) { bd = d; best = i; } }
+    A.splice(best + 1, 0, [Math.round(x), Math.round(y)]); return best + 1;
+  }
+  let drag = null, pan = null, space = false;
+  svg.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const c = e.target.closest('.dbg-h');
+    if (c && !space) { e.preventDefault(); drag = c; last = c; render(); drag = last; svg.setPointerCapture(e.pointerId); report(last); return; }
+    pan = {x: e.clientX, y: e.clientY, tx: TX, ty: TY}; svg.setPointerCapture(e.pointerId); svg.style.cursor = 'grabbing';
+  });
+  svg.addEventListener('pointermove', e => {
+    if (drag) { const q = ref(drag), [x, y] = pt(e); q[0] = Math.round(x); q[1] = Math.round(y); render(); drag = last; report(last); return; }
+    if (pan && Z > 1) { TX = pan.tx + e.clientX - pan.x; TY = pan.ty + e.clientY - pan.y; twEl.style.transform = `translate(${TX}px,${TY}px) scale(${Z})`; }
+  });
+  const end = () => { drag = null; pan = null; svg.style.cursor = ''; };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+  // double-click near any line (or the podium outline) adds a dot there; found by distance, so pan/capture can't swallow it
+  const segDist = (A, x, y, closed) => { let bd = 1e9; const n = A.length;
+    for (let i = 0; i < (closed ? n : n - 1); i++) { const a = A[i], b = A[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); bd = Math.min(bd, Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y)); }
+    return bd; };
+  svg.addEventListener('dblclick', e => { const [x, y] = pt(e), lim = 14 * S();
+    let best = null, bd = lim;
+    LINES.forEach((A, li) => { const d = segDist(A, x, y, false); if (d < bd) { bd = d; best = {k: 'line', li}; } });
+    { const d = segDist(PODIUM, x, y, true); if (d < bd) { bd = d; best = {k: 'pod'}; } }
+    if (!best) { $('xDbgRead').textContent = 'Double-click closer to a line to add a dot.'; return; }
+    if (best.k === 'pod') { const i = addDot(PODIUM, x, y, true); last = {dataset: {k: 'pod', l: '0', p: String(i)}}; }
+    else { const i = addDot(LINES[best.li], x, y, false); last = {dataset: {k: 'line', l: String(best.li), p: String(i)}}; }
+    render(); report(last); });
+  svg.addEventListener('contextmenu', e => { const c = e.target.closest('.dbg-h'); if (!c) return; e.preventDefault(); const A = arr(c);
+    if (A.length <= (c.dataset.k === 'pod' ? 3 : 2)) { $('xDbgRead').textContent = 'That line needs at least this many dots.'; return; }
+    A.splice(+c.dataset.p, 1); last = null; render(); $('xDbgRead').textContent = 'Dot removed.'; });
+  svg.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }, {passive: false});
+  // pinch on touch screens
+  const touches = new Map(); let pinch = null;
+  svg.addEventListener('touchstart', e => { if (e.touches.length === 2) { const [a, b] = e.touches; pinch = {d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)}; drag = null; pan = null; } }, {passive: true});
+  svg.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault(); const [a, b] = e.touches, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    zoomAt(d / pinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); pinch.d = d; } }, {passive: false});
+  svg.addEventListener('touchend', () => { pinch = null; });
+  panel.addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (!b) return; const r = svg.getBoundingClientRect(), cx = innerWidth / 2, cy = innerHeight / 2;
+    if (b.dataset.z === 'in') zoomAt(1.5, cx, cy); else if (b.dataset.z === 'out') zoomAt(1 / 1.5, cx, cy); else { Z = 1; TX = 0; TY = 0; applyZoom(); } });
+  addEventListener('keydown', e => {
+    if (e.code === 'Space') { space = true; if (e.target === document.body) e.preventDefault(); }
+    if (e.key === '+' || e.key === '=') zoomAt(1.25, innerWidth / 2, innerHeight / 2);
+    if (e.key === '-') zoomAt(1 / 1.25, innerWidth / 2, innerHeight / 2);
+    if (!last || !e.shiftKey || !e.key.startsWith('Arrow')) return; e.preventDefault(); const q = ref(last);
     if (e.key === 'ArrowLeft') q[0]--; if (e.key === 'ArrowRight') q[0]++; if (e.key === 'ArrowUp') q[1]--; if (e.key === 'ArrowDown') q[1]++;
-    const k = last.dataset; render(); last = g.querySelector(`.dbg-h[data-k="${k.k}"][data-l="${k.l}"][data-p="${k.p}"]`); report(last); });
+    render(); report(last); });
+  addEventListener('keyup', e => { if (e.code === 'Space') space = false; });
+  $('xDbgMore').addEventListener('click', () => {   // one extra dot in the middle of every segment
+    LINES.forEach((A, li) => { for (let i = A.length - 1; i > 0; i--) A.splice(i, 0, [Math.round((A[i - 1][0] + A[i][0]) / 2), Math.round((A[i - 1][1] + A[i][1]) / 2)]); });
+    last = null; render(); $('xDbgRead').textContent = 'Added a dot between every pair. Right-click any dot you do not need.'; });
   $('xDbgCopy').addEventListener('click', () => { const txt = 'const LINES = ' + JSON.stringify(LINES) + ';\nconst PODIUM = ' + JSON.stringify(PODIUM) + ';';
-    console.log(txt); (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => $('xDbgRead').textContent = 'Copied. Paste it over LINES / PODIUM in experience.html.', () => $('xDbgRead').textContent = 'Printed to the console.'); });
+    console.log(txt); (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => $('xDbgRead').textContent = 'Copied. Paste it in the chat (or over LINES / PODIUM in experience.html).', () => $('xDbgRead').textContent = 'Printed to the console (F12).'); });
+  addEventListener('resize', render);
   render();
 })();
 
