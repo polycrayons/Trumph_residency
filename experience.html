@@ -785,13 +785,20 @@ body.xp #dPages,body.xp .d-web{display:none}
 #xFloor .tw{position:relative;height:100%;aspect-ratio:1333/1600;max-width:none}
 #xFloor .tw img{position:absolute;inset:0;width:100%;height:100%}
 #xFloor .tw svg{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
-#xFloor .band{fill:rgba(232,204,138,.22);stroke:var(--gold-hi);stroke-width:2;opacity:0;transition:opacity .2s}
+#xFloor{overflow:hidden}
+#xFloor .band{fill:rgba(212,175,55,.16);stroke:#D4AF37;stroke-width:2;stroke-linejoin:round;opacity:0;transition:opacity .25s;filter:drop-shadow(0 0 6px rgba(212,175,55,.55));pointer-events:none}
 #xFloor .band.on{opacity:1}
-#xFloor .band.edge{fill:none;stroke-width:1.5;stroke-dasharray:3 4}
+#xFloor .band.edge{fill:none;stroke-width:1.2;stroke-dasharray:3 4;filter:none}
+#xFloor .x-pop{z-index:6}
+#xFloor .dbg-band{fill:rgba(0,230,118,.06);stroke:rgba(0,230,118,.7);stroke-width:1}
+#xFloor .dbg-num{fill:#fff;font:600 18px var(--body);paint-order:stroke;stroke:#000;stroke-width:3}
+#xFloor .dbg-h{fill:#ff6b00;stroke:#000;stroke-width:1.5;cursor:grab}
+.x-dbg{position:absolute;z-index:7;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:14px;align-items:center;padding:10px 16px;border:1px solid #ff6b00;border-radius:10px;background:rgba(0,0,0,.85);font-size:12px;color:#fff;max-width:calc(100% - 32px)}
+.x-dbg button{background:#ff6b00;border:0;border-radius:6px;padding:6px 10px;color:#000;font:600 12px var(--body);cursor:pointer}
 #xFloor .side{z-index:1;position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,8,10,.95) 0,rgba(5,8,10,.6) 28%,transparent 45%,transparent 70%,rgba(5,8,10,.7));pointer-events:none}
-#xFloor .txt{z-index:3;position:absolute;left:6vw;top:50%;transform:translateY(-50%);max-width:380px;display:grid;gap:18px}
+#xFloor .txt{z-index:3;position:absolute;left:clamp(20px,6vw,96px);top:50%;transform:translateY(-50%);max-width:min(380px,calc(100vw - 40px));display:grid;gap:18px}
 #xFloor .x-h{font-size:clamp(38px,4.6vw,64px)}
-#xFloor .read{z-index:3;position:absolute;right:5vw;top:50%;transform:translateY(-50%);text-align:right;pointer-events:none}
+#xFloor .read{z-index:3;position:absolute;right:clamp(20px,5vw,80px);top:50%;transform:translateY(-50%);text-align:right;pointer-events:none;max-width:calc(50vw - 20px)}
 #xFloor .read b{display:block;font-family:var(--display);font-weight:400;font-size:clamp(70px,9vw,140px);line-height:1;color:var(--gold-hi);font-variant-numeric:tabular-nums}
 #xFloor .read span{font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:#f3eee2}
 .x-pop{position:absolute;z-index:5;width:280px;padding:22px;border:1px solid var(--gold);border-radius:14px;background:rgba(7,10,10,.86);backdrop-filter:blur(14px);display:none;gap:10px;box-shadow:0 30px 60px rgba(0,0,0,.6)}
@@ -821,7 +828,7 @@ body.xp #dPages,body.xp .d-web{display:none}
   #xFloor .read{top:auto;bottom:30px;right:22px}
   #xFloor .read b{font-size:64px}
   #xFloor .side{background:linear-gradient(rgba(5,8,10,.9),transparent 30%,transparent 75%,rgba(5,8,10,.9))}
-  .x-pop{left:20px!important;right:20px;width:auto;top:auto!important;bottom:20px}
+  .x-pop{left:20px!important;right:20px;width:auto;top:auto!important;bottom:20px;max-height:calc(100% - 120px);overflow:auto}
   .x-bar{padding:14px}
   .x-logo{height:32px}
 }
@@ -1107,7 +1114,8 @@ window.TR_GMAPS_KEY = "";</script>
 </section>
 
 <section class="x-layer x-scene" id="xFloor" aria-label="Find your floor">
-  <div class="stage"><div class="tw" id="xTw"><img src="img/tower-night.webp" alt="Trump Residency elevation"><svg viewBox="0 0 1333 1600" id="xTwSvg"><polygon class="band" id="xBand" points=""/><polyline class="band edge" id="xEdge" points=""/></svg><div class="x-pop" id="xPop"></div></div></div>
+  <div class="stage"><div class="tw" id="xTw"><img src="img/tower-night.webp" alt="Trump Residency elevation"><svg viewBox="0 0 1333 1600" preserveAspectRatio="none" id="xTwSvg"><polygon class="band" id="xBand" points=""/><polyline class="band edge" id="xEdge" points=""/></svg></div></div>
+  <div class="x-pop" id="xPop"></div>
   <div class="side"></div>
   <div class="txt x-rise"><span class="x-k">Floor finder</span><h2 class="x-h" style="margin:0">Find your <em>floor</em></h2><p style="margin:0;color:rgba(243,238,226,.7);line-height:1.6">Move along the tower to pick a floor, then open its plan, the view from that height, or walk the home in 360°.</p></div>
   <div class="read"><b id="xFl">—</b><span id="xFlS">Point at the tower</span></div>
@@ -2271,45 +2279,120 @@ $('xCards').innerHTML = [
 ].map(([g, t, d, pl]) => `<article class="x-card"><div class="im" data-x="g_${g}"><img src="${pmd(G0(g))}" alt="" style="object-position:50% 55%"><em>360°</em></div><div class="bd"><h3>${t}</h3><p>${d}</p><div class="acts"><button class="x-btn solid" type="button" data-x="g_${g}">Start tour</button>${pl ? `<button class="x-btn" type="button" data-x="${pl}">Floor plan</button>` : ''}</div></div></article>`).join('');
 document.addEventListener('click', e => { const b = e.target.closest('[data-x^="g_"]'); if (b) { e.stopImmediatePropagation(); const g = b.dataset.x.slice(2); wipe(() => toTour(G0(g)), e); } }, true);
 
-// floor finder: tower-night.webp is 1333x1600
+// floor finder: tower-night.webp is 1333x1600; the SVG uses the same box (viewBox 0 0 1333 1600, preserveAspectRatio none)
+// so every point below is an image pixel and stays locked to the render at any screen size.
 (function(){
-  const svg = $('xTwSvg'), band = $('xBand'), pop = $('xPop');
-  // Perspective floor bands traced on the facade. The tower is seen corner-on: a narrow left face and a wide right face
-  // meet at the near corner (CX). Slab lines fall away from that corner, more steeply higher up (camera near ground level).
-  const Y9 = 1093, YTOP = 240, STEP = (Y9 - YTOP) / 20, XL = 447;   // corner y of floor 9 base and the roof of floor 28
-  const lerp = (a, b, t) => a + (b - a) * t;
+  const svg = $('xTwSvg'), band = $('xBand'), edge = $('xEdge'), pop = $('xPop'), sec = $('xFloor');
+  // FLOOR LINES, traced on the render, bottom to top. Line k is the base of floor 9+k; line k+1 is its top.
+  // Each line has 5 points: left outer edge, left face, spine (near corner), right face, right outer edge.
+  // Upper lines (balcony floors) use the wider cantilevered right edge; lower lines stop at the recessed facade.
+  // Edit live with ?debug=floors (drag the dots, then "Copy lines").
+  const LINES = [
+    [[447,1095],[520,1095],[575,1097],[700,1110],[758,1116]],
+    [[447,1059],[520,1059],[575,1060],[700,1072],[758,1077]],
+    [[447,1019],[520,1019],[575,1021],[700,1034],[758,1040]],
+    [[447,977],[520,977],[575,979],[700,994],[758,1001]],
+    [[447,936],[520,936],[575,938],[700,954],[758,961]],
+    [[447,894],[520,894],[575,896],[700,914],[758,922]],
+    [[447,852],[520,852],[575,854],[700,874],[758,883]],
+    [[447,810],[520,810],[575,812],[700,833],[758,843]],
+    [[447,797],[548,776],[600,778],[700,784],[778,779]],
+    [[447,761],[548,737],[600,735],[700,743],[778,741]],
+    [[447,723],[548,696],[600,692],[700,703],[778,702]],
+    [[447,686],[548,655],[600,650],[700,662],[778,664]],
+    [[447,649],[548,615],[600,606],[700,622],[778,625]],
+    [[447,610],[548,573],[600,565],[700,581],[778,587]],
+    [[447,573],[548,532],[600,522],[700,541],[778,549]],
+    [[447,535],[548,491],[600,478],[700,501],[778,510]],
+    [[447,497],[548,450],[600,435],[700,461],[778,472]],
+    [[447,460],[548,409],[600,391],[700,420],[778,433]],
+    [[447,423],[548,369],[600,348],[700,380],[778,395]],
+    [[447,385],[548,328],[600,304],[700,340],[778,355]],
+    [[447,348],[548,287],[600,261],[700,298],[778,313]]
+  ];
+  const SPINE = 2;
   const PODIUM = [[462,1152],[488,1141],[530,1134],[580,1132],[640,1135],[700,1141],[760,1150],[812,1162],[812,1432],[470,1432],[462,1360]];
-  function geom(f){
-    if (f === 0) return {poly: PODIUM, edge: []};
-    const yb = Y9 - (f - 9) * STEP, yt = yb - STEP, t = Math.max(0, Math.min(1, (1050 - (yb + yt) / 2) / 680));
-    const sL = lerp(.17, .45, t), sR = lerp(.135, .33, t), cx = lerp(575, 595, t), xr = f >= 17 ? 780 : 758;
-    const dl = sL * (cx - XL), dr = sR * (xr - cx);
-    return {poly: [[XL, yt + dl], [cx, yt], [xr, yt + dr], [xr, yb + dr], [cx, yb], [XL, yb + dl]], edge: [[cx, yt], [cx, yb]]};
-  }
-  const G = {}; G[0] = geom(0); for (let f = 9; f <= 28; f++) G[f] = geom(f);
+  const FIRST = 9, LAST = FIRST + LINES.length - 2;
+  const polyOf = f => f === 0 ? PODIUM : [...LINES[f - FIRST + 1], ...LINES[f - FIRST].slice().reverse()];
+  const edgeOf = f => f === 0 ? [] : [LINES[f - FIRST + 1][SPINE], LINES[f - FIRST][SPINE]];
   const inside = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j];
     if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
-  const floorAt = (x, y) => { for (const k in G) if (inside(x, y, G[k].poly)) return +k; return null; };
-  const ptsStr = P => P.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const floorAt = (x, y) => { if (inside(x, y, PODIUM)) return 0; for (let f = FIRST; f <= LAST; f++) if (inside(x, y, polyOf(f))) return f; return null; };
+  const str = P => P.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
   const info = f => f === 0 ? ['Podium','Amenities & retail'] : f >= 18 ? [`Floor ${f}`,'Signature residence'] : f >= 9 && f <= 16 ? [`Floor ${f}`,'Residence'] : [`Floor ${f}`,'Service floor'];
   const pt = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 1333, (e.clientY - r.top) / r.height * 1600]; };
+
+  // smooth move between floors: tween the polygon points (same point count for every floor band)
+  let cur = null, tw = 0;
+  function draw(P, E){ band.setAttribute('points', str(P)); edge.setAttribute('points', str(E)); }
+  function morph(P, E){
+    cancelAnimationFrame(tw);
+    if (!cur || cur.P.length !== P.length) { cur = {P, E}; draw(P, E); return; }
+    const a = cur, t0 = performance.now();
+    (function step(t){ const k = Math.min(1, (t - t0) / 160), e = 1 - (1 - k) ** 3;
+      const mix = (A, B) => B.map((p, i) => A[i] ? [A[i][0] + (p[0] - A[i][0]) * e, A[i][1] + (p[1] - A[i][1]) * e] : p);
+      const PP = mix(a.P, P), EE = E.length && a.E.length ? mix(a.E, E) : E; draw(PP, EE); cur = {P: PP, E: EE};
+      if (k < 1) tw = requestAnimationFrame(step); else cur = {P, E}; })(t0);
+  }
   let hov = null;
-  function show(f){ hov = f; if (f === null) { band.classList.remove('on'); $('xEdge').classList.remove('on'); $('xFl').textContent = '—'; $('xFlS').textContent = 'Point at the tower'; return; }
-    band.setAttribute('points', ptsStr(G[f].poly)); band.classList.add('on'); $('xEdge').setAttribute('points', ptsStr(G[f].edge)); $('xEdge').classList.toggle('on', G[f].edge.length > 0); const [a, b] = info(f); $('xFl').textContent = f === 0 ? 'G' : String(f).padStart(2, '0'); $('xFlS').textContent = b; }
-  svg.addEventListener('pointermove', e => { if (pop.classList.contains('on')) return; const [x, y] = pt(e); show(floorAt(x, y)); });
-  svg.addEventListener('pointerleave', () => { if (!pop.classList.contains('on')) show(null); });
-  svg.addEventListener('click', e => { const [x, y] = pt(e); const f = floorAt(x, y); show(f); if (f === null) { pop.classList.remove('on'); return; }
+  function show(f){ if (f === hov && f !== null) return; hov = f;
+    if (f === null) { band.classList.remove('on'); edge.classList.remove('on'); cur = null; $('xFl').textContent = '—'; $('xFlS').textContent = 'Point at the tower'; return; }
+    morph(polyOf(f), edgeOf(f)); band.classList.add('on'); edge.classList.toggle('on', f !== 0);
+    const [, b] = info(f); $('xFl').textContent = f === 0 ? 'G' : String(f).padStart(2, '0'); $('xFlS').textContent = b; }
+  svg.addEventListener('pointermove', e => { if (pop.classList.contains('on') || DEBUG) return; const [x, y] = pt(e); show(floorAt(x, y)); });
+  svg.addEventListener('pointerleave', () => { if (!pop.classList.contains('on') && !DEBUG) show(null); });
+  svg.addEventListener('click', e => { if (DEBUG) return; const [x, y] = pt(e); const f = floorAt(x, y); show(f); if (f === null) { pop.classList.remove('on'); return; }
     const [a, b] = info(f); let o = '';
     if (f === 0) o = `<button class="o" data-x="amen">Amenities<span>→</span></button><button class="o" data-x="g_comm">Retail podium in 360°<span>↗</span></button><button class="o" data-x="vAmen">View from amenity level<span>↗</span></button>`;
     else { if (f >= 18) o += `<button class="o" data-x="plansH">Floor plan<span>→</span></button><button class="o" data-x="g_high">Walk the home in 360°<span>↗</span></button>`;
       else if (f <= 16) o += `<button class="o" data-x="plansL">Floor plan<span>→</span></button><button class="o" data-x="g_low">Walk the home in 360°<span>↗</span></button>`;
       if (f >= 10) o += `<button class="o" data-x="v_${f}">View from this floor<span>↗</span></button>`; }
     pop.innerHTML = `<button class="xx" type="button" aria-label="Close">×</button><small>${b}</small><h4>${a}</h4>${o}`;
-    const r = $('xTw').getBoundingClientRect(); pop.style.left = Math.min(r.width - 290, (e.clientX - r.left) + 24) + 'px'; pop.style.top = Math.max(80, Math.min(r.height - 280, e.clientY - r.top - 60)) + 'px';
-    pop.classList.add('on'); });
+    pop.classList.add('on');
+    // place it next to the pointer but always fully inside the screen (the pop lives in the section, not in the wide tower box)
+    const R = sec.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight, pad = Math.max(16, Math.min(32, innerWidth * .04));
+    let left = e.clientX - R.left + 24; if (left + pw > R.width - pad) left = e.clientX - R.left - pw - 24;
+    pop.style.left = Math.max(pad, Math.min(R.width - pw - pad, left)) + 'px';
+    pop.style.top = Math.max(80, Math.min(R.height - ph - pad, e.clientY - R.top - 60)) + 'px'; });
   pop.addEventListener('click', e => { if (e.target.closest('.xx')) { pop.classList.remove('on'); show(null); } });
   document.addEventListener('click', e => { const b = e.target.closest('[data-x^="v_"],[data-x="vAmen"]'); if (!b) return; e.stopImmediatePropagation();
     const key = b.dataset.x === 'vAmen' ? 'Amenity Level Floor' : viewFor(+b.dataset.x.slice(2)); wipe(() => toTour(D.views[key].Day['360']), e); }, true);
+
+  // ---------- calibration mode: ?debug=floors ----------
+  const DEBUG = new URLSearchParams(location.search).get('debug') === 'floors';
+  if (!DEBUG) return;
+  const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g'); g.id = 'xDbg'; svg.appendChild(g);
+  const panel = document.createElement('div'); panel.className = 'x-dbg';
+  panel.innerHTML = '<b>Floor calibration</b><span id="xDbgRead">Drag a dot. Shift + arrow keys nudge the last one.</span><button type="button" id="xDbgCopy">Copy lines</button>';
+  sec.appendChild(panel);
+  let last = null;
+  function render(){
+    g.innerHTML = '';
+    for (let f = FIRST; f <= LAST; f++) {
+      const p = document.createElementNS(NS, 'polygon'); p.setAttribute('points', str(polyOf(f))); p.setAttribute('class', 'dbg-band'); g.appendChild(p);
+      const t = document.createElementNS(NS, 'text'), s = LINES[f - FIRST + 1][4], q = LINES[f - FIRST][4];
+      t.setAttribute('x', 800); t.setAttribute('y', (s[1] + q[1]) / 2 + 6); t.setAttribute('class', 'dbg-num'); t.textContent = f; g.appendChild(t);
+    }
+    const p0 = document.createElementNS(NS, 'polygon'); p0.setAttribute('points', str(PODIUM)); p0.setAttribute('class', 'dbg-band'); g.appendChild(p0);
+    const handles = (arr, kind) => arr.forEach((pts, li) => (kind === 'pod' ? [pts] : pts).forEach((q, pi) => {
+      const c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', q[0]); c.setAttribute('cy', q[1]); c.setAttribute('r', 5); c.setAttribute('class', 'dbg-h');
+      c.dataset.k = kind; c.dataset.l = li; c.dataset.p = kind === 'pod' ? 0 : pi; g.appendChild(c); }));
+    handles(LINES, 'line'); handles(PODIUM, 'pod');
+  }
+  const ref = c => c.dataset.k === 'pod' ? PODIUM[+c.dataset.l] : LINES[+c.dataset.l][+c.dataset.p];
+  const label = c => c.dataset.k === 'pod' ? `podium point ${c.dataset.l}` : `line ${c.dataset.l} (base of floor ${FIRST + +c.dataset.l}) point ${c.dataset.p}`;
+  function report(c){ const q = ref(c); $('xDbgRead').textContent = `${label(c)}: [${Math.round(q[0])}, ${Math.round(q[1])}]`; console.log(label(c), JSON.stringify(q.map(Math.round))); }
+  let drag = null;
+  svg.addEventListener('pointerdown', e => { const c = e.target.closest('.dbg-h'); if (!c) return; e.preventDefault(); drag = c; last = c; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => { if (!drag) return; const q = ref(drag), [x, y] = pt(e); q[0] = Math.round(x); q[1] = Math.round(y); render(); report(drag);
+    drag = g.querySelector(`.dbg-h[data-k="${drag.dataset.k}"][data-l="${drag.dataset.l}"][data-p="${drag.dataset.p}"]`); last = drag; });
+  svg.addEventListener('pointerup', () => { drag = null; });
+  addEventListener('keydown', e => { if (!last || !e.shiftKey || !e.key.startsWith('Arrow')) return; e.preventDefault(); const q = ref(last);
+    if (e.key === 'ArrowLeft') q[0]--; if (e.key === 'ArrowRight') q[0]++; if (e.key === 'ArrowUp') q[1]--; if (e.key === 'ArrowDown') q[1]++;
+    const k = last.dataset; render(); last = g.querySelector(`.dbg-h[data-k="${k.k}"][data-l="${k.l}"][data-p="${k.p}"]`); report(last); });
+  $('xDbgCopy').addEventListener('click', () => { const txt = 'const LINES = ' + JSON.stringify(LINES) + ';\nconst PODIUM = ' + JSON.stringify(PODIUM) + ';';
+    console.log(txt); (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => $('xDbgRead').textContent = 'Copied. Paste it over LINES / PODIUM in experience.html.', () => $('xDbgRead').textContent = 'Printed to the console.'); });
+  render();
 })();
 
 setupGyro();
