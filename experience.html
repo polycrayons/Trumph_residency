@@ -787,6 +787,7 @@ body.xp #dPages,body.xp .d-web{display:none}
 #xFloor .tw svg{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
 #xFloor .band{fill:rgba(232,204,138,.22);stroke:var(--gold-hi);stroke-width:2;opacity:0;transition:opacity .2s}
 #xFloor .band.on{opacity:1}
+#xFloor .band.edge{fill:none;stroke-width:1.5;stroke-dasharray:3 4}
 #xFloor .side{z-index:1;position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,8,10,.95) 0,rgba(5,8,10,.6) 28%,transparent 45%,transparent 70%,rgba(5,8,10,.7));pointer-events:none}
 #xFloor .txt{z-index:3;position:absolute;left:6vw;top:50%;transform:translateY(-50%);max-width:380px;display:grid;gap:18px}
 #xFloor .x-h{font-size:clamp(38px,4.6vw,64px)}
@@ -1106,7 +1107,7 @@ window.TR_GMAPS_KEY = "";</script>
 </section>
 
 <section class="x-layer x-scene" id="xFloor" aria-label="Find your floor">
-  <div class="stage"><div class="tw" id="xTw"><img src="img/tower-night.webp" alt="Trump Residency elevation"><svg viewBox="0 0 1333 1600" id="xTwSvg"><polygon class="band" id="xBand" points=""/></svg><div class="x-pop" id="xPop"></div></div></div>
+  <div class="stage"><div class="tw" id="xTw"><img src="img/tower-night.webp" alt="Trump Residency elevation"><svg viewBox="0 0 1333 1600" id="xTwSvg"><polygon class="band" id="xBand" points=""/><polyline class="band edge" id="xEdge" points=""/></svg><div class="x-pop" id="xPop"></div></div></div>
   <div class="side"></div>
   <div class="txt x-rise"><span class="x-k">Floor finder</span><h2 class="x-h" style="margin:0">Find your <em>floor</em></h2><p style="margin:0;color:rgba(243,238,226,.7);line-height:1.6">Move along the tower to pick a floor, then open its plan, the view from that height, or walk the home in 360°.</p></div>
   <div class="read"><b id="xFl">—</b><span id="xFlS">Point at the tower</span></div>
@@ -2273,18 +2274,31 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-x^="
 // floor finder: tower-night.webp is 1333x1600
 (function(){
   const svg = $('xTwSvg'), band = $('xBand'), pop = $('xPop');
-  const TOP = 1120, STEP = 44.5;                       // floor 9 bottom edge and floor height in image px
-  const floorAt = y => { if (y > 1128 && y < 1425) return 0; const f = 9 + Math.floor((TOP - y) / STEP); return f >= 9 && f <= 28 ? f : null; };
-  const poly = f => { if (f === 0) return '455,1130 815,1130 815,1425 455,1425';
-    const yb = TOP - (f - 9) * STEP, yt = yb - STEP; const xr = f >= 18 ? 772 : 760; return `447,${yt} ${xr},${yt} ${xr},${yb} 447,${yb}`; };
+  // Perspective floor bands traced on the facade. The tower is seen corner-on: a narrow left face and a wide right face
+  // meet at the near corner (CX). Slab lines fall away from that corner, more steeply higher up (camera near ground level).
+  const Y9 = 1093, YTOP = 240, STEP = (Y9 - YTOP) / 20, XL = 447;   // corner y of floor 9 base and the roof of floor 28
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const PODIUM = [[462,1152],[488,1141],[530,1134],[580,1132],[640,1135],[700,1141],[760,1150],[812,1162],[812,1432],[470,1432],[462,1360]];
+  function geom(f){
+    if (f === 0) return {poly: PODIUM, edge: []};
+    const yb = Y9 - (f - 9) * STEP, yt = yb - STEP, t = Math.max(0, Math.min(1, (1050 - (yb + yt) / 2) / 680));
+    const sL = lerp(.17, .45, t), sR = lerp(.135, .33, t), cx = lerp(575, 595, t), xr = f >= 17 ? 780 : 758;
+    const dl = sL * (cx - XL), dr = sR * (xr - cx);
+    return {poly: [[XL, yt + dl], [cx, yt], [xr, yt + dr], [xr, yb + dr], [cx, yb], [XL, yb + dl]], edge: [[cx, yt], [cx, yb]]};
+  }
+  const G = {}; G[0] = geom(0); for (let f = 9; f <= 28; f++) G[f] = geom(f);
+  const inside = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  const floorAt = (x, y) => { for (const k in G) if (inside(x, y, G[k].poly)) return +k; return null; };
+  const ptsStr = P => P.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
   const info = f => f === 0 ? ['Podium','Amenities & retail'] : f >= 18 ? [`Floor ${f}`,'Signature residence'] : f >= 9 && f <= 16 ? [`Floor ${f}`,'Residence'] : [`Floor ${f}`,'Service floor'];
   const pt = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 1333, (e.clientY - r.top) / r.height * 1600]; };
   let hov = null;
-  function show(f){ hov = f; if (f === null) { band.classList.remove('on'); $('xFl').textContent = '—'; $('xFlS').textContent = 'Point at the tower'; return; }
-    band.setAttribute('points', poly(f)); band.classList.add('on'); const [a, b] = info(f); $('xFl').textContent = f === 0 ? 'G' : String(f).padStart(2, '0'); $('xFlS').textContent = b; }
-  svg.addEventListener('pointermove', e => { if (pop.classList.contains('on')) return; const [x, y] = pt(e); show(x > 430 && x < 830 ? floorAt(y) : null); });
+  function show(f){ hov = f; if (f === null) { band.classList.remove('on'); $('xEdge').classList.remove('on'); $('xFl').textContent = '—'; $('xFlS').textContent = 'Point at the tower'; return; }
+    band.setAttribute('points', ptsStr(G[f].poly)); band.classList.add('on'); $('xEdge').setAttribute('points', ptsStr(G[f].edge)); $('xEdge').classList.toggle('on', G[f].edge.length > 0); const [a, b] = info(f); $('xFl').textContent = f === 0 ? 'G' : String(f).padStart(2, '0'); $('xFlS').textContent = b; }
+  svg.addEventListener('pointermove', e => { if (pop.classList.contains('on')) return; const [x, y] = pt(e); show(floorAt(x, y)); });
   svg.addEventListener('pointerleave', () => { if (!pop.classList.contains('on')) show(null); });
-  svg.addEventListener('click', e => { const [x, y] = pt(e); const f = x > 430 && x < 830 ? floorAt(y) : null; show(f); if (f === null) { pop.classList.remove('on'); return; }
+  svg.addEventListener('click', e => { const [x, y] = pt(e); const f = floorAt(x, y); show(f); if (f === null) { pop.classList.remove('on'); return; }
     const [a, b] = info(f); let o = '';
     if (f === 0) o = `<button class="o" data-x="amen">Amenities<span>→</span></button><button class="o" data-x="g_comm">Retail podium in 360°<span>↗</span></button><button class="o" data-x="vAmen">View from amenity level<span>↗</span></button>`;
     else { if (f >= 18) o += `<button class="o" data-x="plansH">Floor plan<span>→</span></button><button class="o" data-x="g_high">Walk the home in 360°<span>↗</span></button>`;

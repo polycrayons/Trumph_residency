@@ -571,6 +571,13 @@ h1 em,h2 em,h3 em,.fly-cap h2 em,.scard b em{font-size:1em}
 
 /* website-only: no 360 anywhere */
 #tour,#pins,#resRooms,#resNote,.pin3,#amenities .badge,#retail em,.rnote,.room em{display:none!important}
+/* website version has no 360 room list: drop the empty right column so the plan fills the panel */
+#residences .pl-right{display:none!important}
+#residences .res.panel{grid-template-columns:minmax(0,1fr)!important;max-width:1120px;margin-inline:auto}
+#residences .res.panel .stage{display:grid;place-items:center}
+#residences .res.panel .stage .pinwrap{width:min(100%,1040px)}
+#residences .res.panel .stage.plan .pinwrap{width:min(100%,calc(72vh * .96))}
+@media (max-width:1000px){#residences .res.panel{padding:14px}}
 #amenities [data-pano],#retail [data-pano]{cursor:zoom-in}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
