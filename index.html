@@ -1056,9 +1056,10 @@ const texLoader = new THREE.TextureLoader();
 const texCache = new Map();
 function loadTex(url){
   if (texCache.has(url)) return texCache.get(url);
-  const pr = new Promise((res, rej) => texLoader.load(url, t => { t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.anisotropy = 4; res(t); }, undefined, rej));
+  const pr = new Promise((res, rej) => texLoader.load(url, t => { t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4; res(t); }, undefined, rej));
   texCache.set(url, pr);
-  if (texCache.size > 10) { const k = texCache.keys().next().value; texCache.get(k).then(t => t.dispose()); texCache.delete(k); }
+  // VR uses the 8K panoramas, so it keeps fewer rooms in memory (the Quest has far less than a desktop)
+  while (texCache.size > (renderer && renderer.xr.isPresenting ? 4 : 10)) { const k = texCache.keys().next().value; texCache.get(k).then(t => t.dispose()).catch(() => {}); texCache.delete(k); }
   return pr;
 }
 // ---- living water: ripples on the pool and sea, falling water curtains, bubbling jacuzzi ----
@@ -1198,7 +1199,7 @@ function labelSprite(text, kind){
     roundRect(ctx, 2 * s, 2 * s, c.width - 4 * s, c.height - 4 * s, 10 * s); ctx.fill();
     ctx.fillStyle = kind === 'btn' ? '#0d1f21' : '#f3dc9f'; ctx.fillText(text, cx, c.height / 2 + s);
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;   // mipmapped + anisotropic: small text stays crisp, no shimmer
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false, transparent:true}));
   const h = kind === 'info' ? .62 : kind === 'ring' ? 1.05 : kind === 'nav' ? 1.25 : (kind === 'tag' ? .42 : .5);
   sp.scale.set(h * c.width / c.height, h, 1); sp.renderOrder = 10;
@@ -1261,7 +1262,7 @@ function buildHotspots(p){
   }
   for (const it of p.info || []) {
     const sp = labelSprite('', 'info'); sp.position.copy(dir(it.yaw, it.pitch).multiplyScalar(9.4)); sp.renderOrder = 11;
-    sp.userData.act = () => xrOn() ? xrInfo(it, sp) : showInfo(it, sp); hotGroup.add(sp);
+    sp.userData.act = () => xrOn() ? xrInfo(it, sp) : showInfo(it, sp); sp.userData.tip = it.title; hotGroup.add(sp);
   }
   for (const t of p.tags) { const sp = labelSprite(t.text, 'tag'); sp.position.copy(dir(t.yaw, t.pitch).multiplyScalar(10)); hotGroup.add(sp); }
   for (const im of p.images) {
@@ -1294,7 +1295,7 @@ async function go(id, opts = {}){
     mesh.material.map = t0; mesh.material.needsUpdate = true;
     fadeIn(mesh, opts.walkIn ? 90 : 450);
     if (opts.walkIn) { $('tLoad').classList.remove('on'); upgrade(id, mesh, p); return; }
-    const big = p.partial ? pv(id, 'hi') : (maxTex() >= 8192 && innerWidth > 900 && !renderer.xr.isPresenting ? pv(id, 'hi') : pv(id, 'md'));
+    const big = p.partial ? pv(id, 'hi') : (maxTex() >= 8192 && (innerWidth > 900 || renderer.xr.isPresenting) ? pv(id, 'hi') : pv(id, 'md'));
     const t1 = await loadTex(big);
     if (current !== id) return;
     mesh.material.map = t1; mesh.material.needsUpdate = true;
@@ -1303,7 +1304,7 @@ async function go(id, opts = {}){
 }
 async function upgrade(id, mesh, p){
   try {
-    const big = (maxTex() >= 8192 && innerWidth > 900 && !renderer.xr.isPresenting ? pv(id, 'hi') : pv(id, 'md'));
+    const big = (maxTex() >= 8192 && (innerWidth > 900 || renderer.xr.isPresenting) ? pv(id, 'hi') : pv(id, 'md'));
     const t1 = await loadTex(big);
     if (current !== id) return;
     mesh.material.map = t1; mesh.material.needsUpdate = true;
@@ -1369,7 +1370,7 @@ let hovered = null;
 function setHover(o){
   if (hovered === o) return;
   if (hovered) { hovered.scale.copy(hovered.userData.base); if (hovered.userData.label && (!TOUCH || xrOn())) hovered.userData.label.visible = false; }
-  hovered = o; if (o) { o.scale.copy(o.userData.base).multiplyScalar(o.userData.noGrow ? 1 : 1.15); if (o.userData.label) o.userData.label.visible = true; }
+  hovered = o; if (o) { o.scale.copy(o.userData.base).multiplyScalar(o.userData.noGrow ? 1 : 1.15); if (o.userData.label && !xrOn()) o.userData.label.visible = true; }
   renderer.domElement.style.cursor = o ? 'pointer' : '';
 }
 const FLOOR = -1.6;
@@ -1392,9 +1393,10 @@ function click(e){
 }
 let lastAct = 0;
 function activate(o){
-  const now = performance.now(); if (now - lastAct < 650) return; lastAct = now;
+  const now = performance.now(); if (now - lastAct < 650) return false; lastAct = now;
   if (o.userData.go) { const v = o.position.clone().normalize(); walk(o.userData.go, o.userData.arrive, yawOf(v), pitchOf(v)); }
   else if (o.userData.act) o.userData.act();
+  return true;
 }
 const yawOf = v => THREE.MathUtils.radToDeg(Math.atan2(v.x, -v.z)), pitchOf = v => THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -1405,7 +1407,8 @@ async function walk(id, arrive, yaw, pitch, slow = 1){
   if (walking) return;
   slow *= window.__walkSlow || 1;
   const p = P[id];
-  if (!p || renderer.xr.isPresenting || P[current].partial || p.partial) return go(id, arrive ? {arrive} : {});
+  if (p && renderer.xr.isPresenting) return xrWalk(id, arrive, dir(yaw, 0));       // VR: glide in, never move the camera
+  if (!p || P[current].partial || p.partial) return go(id, arrive ? {arrive} : {});
   walking = true; inertia = null; autoRotate && (lastInteract = performance.now());
   floorRing.visible = false; setHover(null);
   const texP = loadTex(lo(id));
@@ -1519,7 +1522,7 @@ function xrFit(){
 }
 // The panorama was photographed from one point, so in VR it must stay centred on your eyes. When it stayed fixed, turning
 // round moved your eyes ~10-20 cm (they sit in front of the neck) and the room looked bigger behind you than in front.
-function xrCentre(){ headFlat(); panoGroup.position.copy(_hp); hotGroup.position.copy(_hp); }
+function xrCentre(){ headFlat(); panoGroup.position.copy(_hp).add(xrWalkOff); hotGroup.position.copy(_hp).add(xrWalkOff); if (xrFadeMesh) xrFadeMesh.position.copy(_hp); }
 const ctrls = [];
 function setupXR(){
   const noVR = () => { const b = $('tVR'); b.lastChild.textContent = 'Open on a VR headset'; setTimeout(() => b.lastChild.textContent = 'Enter VR', 2600); };
@@ -1528,14 +1531,17 @@ function setupXR(){
   navigator.xr.isSessionSupported('immersive-vr').then(sup => {
     if (!sup) return;
     $('tVR').onclick = async () => {
+      UI.init();                                          // sound needs a tap to start; entering VR is that tap
       try {
         const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor', 'hand-tracking']});
         let floor = true; try { await s.requestReferenceSpace('local-floor'); } catch { floor = false; }
         renderer.xr.setReferenceSpaceType(floor ? 'local-floor' : 'local'); xrFloorRef = floor;
+        renderer.xr.setFramebufferScaleFactor(1.2);       // render 20% above the Quest's default resolution: sharper panorama and text
+        renderer.xr.setFoveation(.15);                    // keep the edges of the view sharp too (light foveation only)
         rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); camera.position.set(0, 0, 0);   // nothing is added on top of the headset's own tracking
         eyeH = null; xrFrames = 0;
         await renderer.xr.setSession(s);
-        s.addEventListener('end', () => { dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; groundAll(false); closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
+        s.addEventListener('end', () => { setFade(0); xrWalkOff.set(0, 0, 0); if (hcard) hcard.visible = false; cardFor = null; dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; groundAll(false); closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
         hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
       } catch (err) { noVR(); }
     };
@@ -1543,12 +1549,14 @@ function setupXR(){
   // soft light, only for the hands and controllers (the panorama is unlit and is not affected)
   scene.add(new THREE.HemisphereLight(0xfff6e8, 0x3a3530, 2.2));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(.5, 2, 1); scene.add(sun);
+  xrFadeMesh = new THREE.Mesh(new THREE.SphereGeometry(.35, 24, 16), new THREE.MeshBasicMaterial({color:0x05090a, side:THREE.BackSide, transparent:true, opacity:0, depthTest:false, depthWrite:false}));
+  xrFadeMesh.renderOrder = 2000; xrFadeMesh.visible = false; scene.add(xrFadeMesh);
   for (let i = 0; i < 2; i++) {
     const c = renderer.xr.getController(i);              // target-ray space: the same pointing ray the Quest menus use
     c.add(makeLaser());
-    c.addEventListener('connected', e => { c.userData.on = true; c.userData.hand = !!e.data.hand; });
-    c.addEventListener('disconnected', () => { c.userData.on = false; c.userData.hand = false; });
-    const press = () => { if (!c.userData.on) return; const h = xrPick(c); if (h) activate(h.object); };
+    c.addEventListener('connected', e => { c.userData.on = true; c.userData.hand = !!e.data.hand; c.userData.src = e.data; });
+    c.addEventListener('disconnected', () => { c.userData.on = false; c.userData.hand = false; c.userData.src = null; c.userData.hk = null; });
+    const press = () => { if (!c.userData.on) return; UI.init(); const h = xrPick(c); if (h && activate(h.object)) { haptic(c, .45, 32); UI.click(panOf(h.point)); } };
     c.addEventListener('select', press);            // trigger, or pinch with bare hands
     c.addEventListener('squeeze', press);           // grip button works too
     scene.add(c); ctrls.push(c);
@@ -1597,6 +1605,104 @@ function updateHands(){
     }
   }
 }
+// ---- soft UI sounds, made live with Web Audio (no sound files). Panned left/right towards what you point at ----
+const UI = (() => {
+  let ac = null, out = null, noise = null;
+  const init = () => { try {
+    if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); out = ac.createGain(); out.gain.value = .9; out.connect(ac.destination); }
+    if (ac.state === 'suspended') ac.resume();
+  } catch {} };
+  const dest = pan => { if (!ac.createStereoPanner) return out; const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan || 0)); p.connect(out); return p; };
+  const tone = (f0, f1, dur, vol, type, pan, delay = 0) => {
+    if (!ac) return; const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g); g.connect(dest(pan)); o.start(t); o.stop(t + dur + .03);
+  };
+  return {
+    init,
+    hover: pan => tone(1500, 1760, .045, .016, 'sine', pan),                                            // a faint tick
+    click: pan => { tone(720, 740, .07, .04, 'triangle', pan); tone(1080, 1110, .1, .03, 'triangle', pan, .05); },   // a soft two-note tap
+    whoosh(){                                                                                            // airy sweep for walking into a room
+      if (!ac) return;
+      if (!noise) { noise = ac.createBuffer(1, ac.sampleRate * 1.2, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      s.buffer = noise; f.type = 'bandpass'; f.Q.value = .9;
+      f.frequency.setValueAtTime(260, t); f.frequency.exponentialRampToValueAtTime(1500, t + .5); f.frequency.exponentialRampToValueAtTime(420, t + 1.1);
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.03, t + .45); g.gain.exponentialRampToValueAtTime(.0001, t + 1.15);
+      s.connect(f); f.connect(g); g.connect(out); s.start(t); s.stop(t + 1.2);
+    }
+  };
+})();
+// left/right placement of a sound, from where it is relative to your head
+function panOf(p){ if (!p) return 0; headFlat(); const dx = p.x - _hp.x, dz = p.z - _hp.z, l = Math.hypot(dx, dz) || 1; return ((dx * -_hd.z + dz * _hd.x) / l) * .8; }
+// a short buzz in the controller (bare hands have no motor, so nothing happens there)
+function haptic(c, strength, ms){ try { const a = c.userData.src && c.userData.src.gamepad && c.userData.src.gamepad.hapticActuators; if (a && a[0] && a[0].pulse) a[0].pulse(strength, ms); } catch {} }
+
+// ---- walking into a room in VR: the room glides past you for half a second while the view dims, then the next room
+// glides in and brightens. Straight ahead and level only, never turning you, so it stays comfortable ----
+const xrWalkOff = new THREE.Vector3();
+let xrFadeMesh = null;
+function setFade(k){ if (!xrFadeMesh) return; xrFadeMesh.material.opacity = k; xrFadeMesh.visible = k > .002; }
+async function xrWalk(id, arrive, fwd){
+  if (walking || !P[id]) return;
+  walking = true; setHover(null); closeVrMenu(); if (hcard) hcard.visible = false; cardFor = null;
+  if (!fwd) { headFlat(); fwd = _hd.clone(); } else { fwd = fwd.clone(); fwd.y = 0; if (fwd.lengthSq() < 1e-6) { headFlat(); fwd.copy(_hd); } fwd.normalize(); }
+  UI.whoosh();
+  const texP = loadTex(lo(id));
+  let tex = null; try { tex = await Promise.race([texP, new Promise((_, r) => setTimeout(r, 2500))]); } catch {}
+  hotGroup.visible = false;
+  await tween(520, e => { xrWalkOff.copy(fwd).multiplyScalar(-1.1 * e); setFade(.88 * e); });       // step forward through the doorway
+  go(id, {arrive, tex, walkIn:true});
+  await tween(650, e => { xrWalkOff.copy(fwd).multiplyScalar(.9 * (1 - e)); setFade(.88 * (1 - e)); });  // arrive, slowing to a stop
+  xrWalkOff.set(0, 0, 0); setFade(0); hotGroup.visible = true; walking = false;
+}
+
+// ---- floating hover hcard: the room or amenity name above the marker you point at ----
+let hcard = null, cardFor = null, cardT0 = 0;
+function cardText(o){
+  if (o.userData.go) { const g = groupOf(o.userData.go); return [P[o.userData.go].label, `${g ? (VM_SHORT[g[0]] || g[1]) : 'Room'}  ·  Walk in`]; }
+  if (o.userData.tip) return [o.userData.tip, 'Details'];
+  return null;
+}
+function drawCard(title, sub){
+  const c = hcard.userData.canvas, x = c.getContext('2d'), W = c.width, H = c.height;
+  x.clearRect(0, 0, W, H);
+  x.fillStyle = 'rgba(10,20,21,.92)'; roundRect(x, 6, 6, W - 12, H - 12, 40); x.fill(); x.lineWidth = 3; x.strokeStyle = 'rgba(214,180,111,.55)'; x.stroke();
+  x.fillStyle = '#d6b46f'; roundRect(x, 34, 58, 8, H - 116, 4); x.fill();
+  x.textAlign = 'left'; x.textBaseline = 'middle';
+  x.font = '600 30px Jost, Arial, sans-serif'; x.fillStyle = '#d6b46f'; x.fillText(sub.toUpperCase(), 72, 96);
+  x.font = 'italic 500 70px Georgia, serif'; x.fillStyle = '#f5efe0';
+  let t = title; while (t.length > 3 && x.measureText(t).width > W - 250) t = t.slice(0, -1); if (t !== title) t += '…';
+  x.fillText(t, 72, 186);
+  x.strokeStyle = '#f3dc9f'; x.lineWidth = 4; x.beginPath(); x.arc(W - 110, H / 2, 46, 0, Math.PI * 2); x.stroke();
+  x.lineWidth = 6; x.lineCap = 'round'; x.beginPath(); x.moveTo(W - 120, H / 2 - 18); x.lineTo(W - 100, H / 2); x.lineTo(W - 120, H / 2 + 18); x.stroke();
+  hcard.material.map.needsUpdate = true;
+}
+const _cv = new THREE.Vector3(), _cs = new THREE.Vector3();
+function updateCard(now){
+  const o = hovered && hovered.parent === hotGroup ? hovered : null, txt = o && cardText(o);
+  if (!txt) { if (hcard) hcard.visible = false; cardFor = null; return; }
+  if (!hcard) {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 288;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    hcard = new THREE.Sprite(new THREE.SpriteMaterial({map:t, transparent:true, depthTest:true})); hcard.renderOrder = 35; hcard.userData.canvas = c; scene.add(hcard);
+  }
+  if (cardFor !== o) { cardFor = o; cardT0 = now; drawCard(txt[0], txt[1]); }
+  const k = Math.min(1, (now - cardT0) / 200), e = 1 - Math.pow(1 - k, 3);
+  o.getWorldPosition(_cv); o.getWorldScale(_cs);
+  const d = _cv.distanceTo(_hp), h = .055 * d;                                   // about 3 degrees tall at any distance
+  _cv.sub(_hp).multiplyScalar(.9).add(_hp);                                       // just in front of the marker
+  hcard.position.copy(_cv); hcard.position.y += _cs.y * .42 + h * .62 + .012 * d * (1 - e);   // floats up into place
+  hcard.scale.set(h * 1024 / 288, h, 1); hcard.material.opacity = e; hcard.visible = true;
+}
+// markers breathe gently so they read as interactive; the one you point at grows a little
+function animateMarkers(now){
+  for (const o of hotGroup.children) if (o.userData.go && o.userData.base) {
+    const k = o === hovered ? 1.2 + .03 * Math.sin(now / 160) : 1 + .07 * Math.sin(now / 420 + o.id);
+    o.scale.copy(o.userData.base).multiplyScalar(k);
+  }
+}
 const LASER_IDLE = 0xf3dc9f, LASER_HIT = 0x7dffb0;
 function makeLaser(){
   const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
@@ -1633,9 +1739,17 @@ function buildDock(){
   if (!dock || dock.children.length) return;           // built once: a small Menu and a small Exit, side by side
   const mk = (t, act) => { const b = labelSprite(t, 'tag'); b.material.opacity = .8; b.material.depthTest = true;
     b.scale.multiplyScalar(.16); b.userData.base = b.scale.clone(); b.renderOrder = 30; b.userData.act = act; dock.add(b); return b; };
-  const m = mk('☰ Menu', toggleVrMenu), ex = mk('Exit VR', () => renderer.xr.getSession()?.end());
-  m.position.x = -(m.scale.x / 2 + .02); ex.position.x = ex.scale.x / 2 + .02;
+  mk('☰ Menu', toggleVrMenu);
+  const snd = mk(sndText(), () => { $('tSound').click(); setSndBtn(snd); });   // the same room ambience as the 2D sound button
+  mk('Exit VR', () => renderer.xr.getSession()?.end());
+  layoutDock();
 }
+const sndText = () => soundOn ? '♪ Sound on' : '♪ Sound off';
+function setSndBtn(b){
+  const t = labelSprite(sndText(), 'tag'); b.material.map.dispose(); b.material.map = t.material.map; b.material.needsUpdate = true;
+  b.scale.copy(t.scale).multiplyScalar(.16); b.userData.base = b.scale.clone(); t.material.dispose(); layoutDock();
+}
+function layoutDock(){ const GAP = .025, w = dock.children.reduce((s, b) => s + b.scale.x, 0) + GAP * (dock.children.length - 1); let x = -w / 2; for (const b of dock.children) { b.position.x = x + b.scale.x / 2; x += b.scale.x + GAP; } }
 // ---- VR menu: every room and amenity on one panel; point with a hand or controller and pinch / press to jump there ----
 const VM = {W:900, H:1100, rowH:66, perPage:11, top:264};
 const VM_SHORT = {high:'Floors 18–28', low:'Floors 9–16', views:'Views', amen:'Amenities', comm:'Retail', loc:'Neighbourhood'};
@@ -1657,7 +1771,7 @@ function vmDraw(){
   const g = GROUPS.find(g => g[0] === vmTab) || GROUPS[0], ids = g[2], pages = Math.max(1, Math.ceil(ids.length / VM.perPage));
   vmPage = Math.min(vmPage, pages - 1);
   ids.slice(vmPage * VM.perPage, (vmPage + 1) * VM.perPage).forEach((id, j) =>
-    btn('r' + id, 30, VM.top + j * VM.rowH, W - 60, VM.rowH - 8, P[id].label, {on:id === current, left:true}, () => { closeVrMenu(); if (id !== current) go(id); }));
+    btn('r' + id, 30, VM.top + j * VM.rowH, W - 60, VM.rowH - 8, P[id].label, {on:id === current, left:true}, () => { closeVrMenu(); if (id !== current) xrWalk(id); }));
   if (pages > 1) {
     btn('pp', 30, H - 96, 200, 64, '‹ Back', {}, () => { vmPage = (vmPage - 1 + pages) % pages; vmDraw(); });
     btn('pn', W - 230, H - 96, 200, 64, 'More ›', {}, () => { vmPage = (vmPage + 1) % pages; vmDraw(); });
@@ -1670,7 +1784,7 @@ function vmHover(uv){ const r = vmAt(uv), k = r ? r.key : null; if (k !== vmHot)
 function openVrMenu(){
   if (!vrMenu) {
     const c = document.createElement('canvas'); c.width = VM.W; c.height = VM.H;
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     vrMenu = new THREE.Mesh(new THREE.PlaneGeometry(.5, .5 * VM.H / VM.W), new THREE.MeshBasicMaterial({map:t, transparent:true, toneMapped:false}));
     vrMenu.renderOrder = 25; vrMenu.visible = false; scene.add(vrMenu);
     Object.assign(vrMenu.userData, {canvas:c, menu:true, noGrow:true, base:new THREE.Vector3(1, 1, 1), act:() => { const r = vmAt(vrMenu.userData.uv); if (r) r.act(); }});
@@ -1724,6 +1838,9 @@ function loop(){
       const dot = ln && ln.userData.dot; if (dot) dot.visible = false;
       if (!c.userData.on) continue; inputs++;
       const h = xrPick(c); if (h) hov = h.object;
+      // something new under the pointer (a marker, a button, or another row of the menu): faint tick + tiny buzz
+      const hk = h ? (h.object === vrMenu ? 'm' + ((vmAt(h.uv) || {}).key || '') : h.object.id) : null;
+      if (hk !== c.userData.hk) { c.userData.hk = hk; if (hk && hk !== 'm') { haptic(c, .12, 14); UI.hover(panOf(h.point)); } }
       if (ln) {
         ln.material.color.setHex(h ? LASER_HIT : LASER_IDLE); ln.scale.z = h ? Math.max(.05, h.distance) : XR_R * .9;
         if (h && dot) { if (!dot.parent) scene.add(dot); dot.position.copy(h.point); dot.quaternion.copy(renderer.xr.getCamera().quaternion); dot.visible = true; }
@@ -1733,6 +1850,7 @@ function loop(){
     let g = null; if (inputs) { if (reticle) reticle.visible = false; gazeT = gazeO = null; } else g = xrGaze(now);
     setHover(hov || g);
     if (vrMenu && vrMenu.visible) vmHover(hovered === vrMenu ? vrMenu.userData.uv : null);
+    animateMarkers(now); updateCard(now);
   } else {
     if (inertia) { lon += inertia.vlon; lat = THREE.MathUtils.clamp(lat + inertia.vlat, -85, 85); inertia.vlon *= .92; inertia.vlat *= .92; if (Math.abs(inertia.vlon) + Math.abs(inertia.vlat) < .01) inertia = null; }
     if (autoRotate && now - lastInteract > 1500) lon += .04;
