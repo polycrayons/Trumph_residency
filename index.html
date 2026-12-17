@@ -1053,14 +1053,73 @@ function dir(yaw, pitch){
 }
 const maxTex = () => renderer.capabilities.maxTextureSize;
 const texLoader = new THREE.TextureLoader();
-const texCache = new Map();
-function loadTex(url){
-  if (texCache.has(url)) return texCache.get(url);
-  const pr = new Promise((res, rej) => texLoader.load(url, t => { t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4; res(t); }, undefined, rej));
-  texCache.set(url, pr);
-  // VR uses the 8K panoramas, so it keeps fewer rooms in memory (the Quest has far less than a desktop)
-  while (texCache.size > (renderer && renderer.xr.isPresenting ? 4 : 10)) { const k = texCache.keys().next().value; texCache.get(k).then(t => t.dispose()).catch(() => {}); texCache.delete(k); }
-  return pr;
+// ---- panorama textures ----
+// Every image is downloaded and decoded off the main thread (img.decode) before three.js sees it, uploaded to the GPU once,
+// and kept in a small cache. While you look at a room, the rooms its hotspots lead to are fetched and uploaded quietly in
+// the background, so clicking one shows it fully sharp on the first frame. Old rooms are freed when memory gets tight.
+const texCache = new Map();                    // url -> {p: Promise<Texture>, t: Texture | null, bytes}
+let texKeep = new Set();                       // urls the current room and its neighbours need: never freed
+const TEX_BUDGET = () => (renderer && renderer.xr.isPresenting ? 600 : innerWidth <= 900 ? 300 : 900) * 1048576;
+// the sharp image for a room: 6144 px wide wherever the GPU can hold it (every recent phone, desktop and the Quest)
+const bigUrl = id => P[id].partial || maxTex() >= 6144 ? pv(id, 'hi') : pv(id, 'md');
+async function decodeImage(url, onProgress){
+  let src = url, blob = null;
+  if (onProgress && window.ReadableStream) {            // first load only: read the bytes ourselves to show real progress
+    try {
+      const r = await fetch(url); if (!r.ok) throw 0;
+      const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+      for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) onProgress(got / total); }
+      blob = src = URL.createObjectURL(new Blob(parts, {type:r.headers.get('content-type') || 'image/webp'}));
+    } catch { src = url; }
+  }
+  const img = new Image(); img.decoding = 'async'; img.src = src;
+  try { await img.decode(); }                           // decoded on a background thread, so nothing stutters
+  catch { await new Promise((res, rej) => { if (img.complete && img.naturalWidth) res(); else { img.onload = res; img.onerror = rej; } }); }
+  if (blob) setTimeout(() => URL.revokeObjectURL(blob), 30000);
+  return img;
+}
+function loadTex(url, onProgress){
+  const hit = texCache.get(url);
+  if (hit) { texCache.delete(url); texCache.set(url, hit); return hit.p; }      // most recently used goes to the end
+  const e = {t:null, bytes:0};
+  e.p = decodeImage(url, onProgress).then(img => {
+    const t = new THREE.Texture(img);
+    // sharp from the first frame: no mipmaps (no blurry first level, a third less GPU memory), linear filtering, max anisotropy
+    t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
+    t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4; t.needsUpdate = true;
+    e.t = t; e.bytes = img.naturalWidth * img.naturalHeight * 4; trimTex(); return t;
+  });
+  e.p.catch(() => { if (texCache.get(url) === e) texCache.delete(url); });
+  texCache.set(url, e); return e.p;
+}
+const texReady = url => { const e = texCache.get(url); return e && e.t ? e.t : null; };
+// free the least recently used rooms (never the current one or its neighbours) until GPU memory is under budget
+function trimTex(){
+  let total = 0; for (const e of texCache.values()) total += e.bytes;
+  for (const [url, e] of texCache) {
+    if (total <= TEX_BUDGET()) break;
+    if (!e.t || texKeep.has(url)) continue;
+    e.t.dispose(); texCache.delete(url); total -= e.bytes;
+  }
+}
+// upload a preloaded texture to the GPU now, between frames, instead of on the click
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function warmTex(t){ while (walking) await sleep(150); await sleep(60); try { renderer.initTexture(t); } catch {} }
+let preQ = [], preBusy = false;
+function preloadAround(id){
+  const p = P[id]; if (!p) return;
+  const g = groupOf(id), gi = g ? g[2].indexOf(id) : -1;
+  const near = [...(p.links || []).map(l => l.to), ...(g ? [g[2][(gi + 1) % g[2].length], g[2][(gi - 1 + g[2].length) % g[2].length]] : [])];
+  const small = innerWidth <= 900 && !(renderer && renderer.xr.isPresenting);   // phones: fewer rooms in memory
+  const ids = [...new Set(near)].filter(x => x !== id && P[x]).slice(0, small ? 3 : 6);
+  texKeep = new Set([bigUrl(id), lo(id), ...(p.images || []).map(im => im.src), ...ids.map(bigUrl)]);
+  preQ = ids.map(bigUrl).filter(u => !texReady(u));
+  trimTex(); pump();
+}
+async function pump(){
+  if (preBusy) return; preBusy = true;
+  while (preQ.length) { const u = preQ.shift(); try { await warmTex(await loadTex(u)); } catch {} }   // one at a time: your current room always comes first
+  preBusy = false;
 }
 // ---- living water: ripples on the pool and sea, falling water curtains, bubbling jacuzzi ----
 // a small mask image marks where each effect goes (red = water surface, green = falling water, blue = jacuzzi)
@@ -1289,26 +1348,32 @@ async function go(id, opts = {}){
   updateUI();
   $('tLoad').classList.add('on');
   if (opts.walkIn) hotGroup.visible = false;
+  const big = bigUrl(id); texKeep.add(big); texKeep.add(lo(id));
   try {
-    const t0 = opts.tex || await loadTex(lo(id));
+    // preloaded? then the sharp image is shown straight away, with no blurry step at all
+    const sharp = texReady(big);
+    if (!sharp) loadTex(big);                              // start the sharp image now, alongside the tiny preview
+    const t0 = sharp || opts.tex || await loadTex(lo(id));
     if (current !== id) { panoGroup.remove(mesh); return; }
     mesh.material.map = t0; mesh.material.needsUpdate = true;
     fadeIn(mesh, opts.walkIn ? 90 : 450);
-    if (opts.walkIn) { $('tLoad').classList.remove('on'); upgrade(id, mesh, p); return; }
-    const big = p.partial ? pv(id, 'hi') : (maxTex() >= 8192 && (innerWidth > 900 || renderer.xr.isPresenting) ? pv(id, 'hi') : pv(id, 'md'));
-    const t1 = await loadTex(big);
-    if (current !== id) return;
-    mesh.material.map = t1; mesh.material.needsUpdate = true;
+    if (!sharp) {
+      if (opts.walkIn) { $('tLoad').classList.remove('on'); upgrade(id, mesh, p); return; }
+      const t1 = await loadTex(big);
+      if (current !== id) return;
+      mesh.material.map = t1; mesh.material.needsUpdate = true;
+    }
   } catch (err) { console.warn(err); }
   $('tLoad').classList.remove('on');
+  if (current === id) preloadAround(id);
 }
 async function upgrade(id, mesh, p){
   try {
-    const big = (maxTex() >= 8192 && (innerWidth > 900 || renderer.xr.isPresenting) ? pv(id, 'hi') : pv(id, 'md'));
-    const t1 = await loadTex(big);
+    const t1 = await loadTex(bigUrl(id));
     if (current !== id) return;
     mesh.material.map = t1; mesh.material.needsUpdate = true;
   } catch (err) { console.warn(err); }
+  if (current === id) preloadAround(id);
 }
 function fadeIn(mesh, ms = 450){
   const start = performance.now(), old = curMesh; curMesh = mesh;
@@ -1411,7 +1476,8 @@ async function walk(id, arrive, yaw, pitch, slow = 1){
   if (!p || P[current].partial || p.partial) return go(id, arrive ? {arrive} : {});
   walking = true; inertia = null; autoRotate && (lastInteract = performance.now());
   floorRing.visible = false; setHover(null);
-  const texP = loadTex(lo(id));
+  loadTex(bigUrl(id)); texKeep.add(bigUrl(id));
+  const texP = texReady(bigUrl(id)) ? Promise.resolve(texReady(bigUrl(id))) : loadTex(lo(id));
   const lon0 = lon, lat0 = lat, f0 = fov;
   const dl = ((yaw - lon0 + 540) % 360) - 180, tl = THREE.MathUtils.clamp(pitch * .35, -12, 6);
   const fwd = dir(yaw, 0);
@@ -1541,6 +1607,8 @@ function setupXR(){
         rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); camera.position.set(0, 0, 0);   // nothing is added on top of the headset's own tracking
         eyeH = null; xrFrames = 0;
         await renderer.xr.setSession(s);
+        // ask the Quest for a steady 90 Hz (falls back to 72 Hz), the panorama is light enough to hold it
+        try { const fr = s.supportedFrameRates ? [...s.supportedFrameRates] : []; const want = fr.includes(90) ? 90 : fr.includes(72) ? 72 : 0; if (want && s.updateTargetFrameRate) s.updateTargetFrameRate(want).catch(() => {}); } catch {}
         s.addEventListener('end', () => { setFade(0); xrWalkOff.set(0, 0, 0); if (hcard) hcard.visible = false; cardFor = null; dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; groundAll(false); closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
         hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
       } catch (err) { noVR(); }
@@ -1649,7 +1717,8 @@ async function xrWalk(id, arrive, fwd){
   walking = true; setHover(null); closeVrMenu(); if (hcard) hcard.visible = false; cardFor = null;
   if (!fwd) { headFlat(); fwd = _hd.clone(); } else { fwd = fwd.clone(); fwd.y = 0; if (fwd.lengthSq() < 1e-6) { headFlat(); fwd.copy(_hd); } fwd.normalize(); }
   UI.whoosh();
-  const texP = loadTex(lo(id));
+  loadTex(bigUrl(id)); texKeep.add(bigUrl(id));
+  const texP = texReady(bigUrl(id)) ? Promise.resolve(texReady(bigUrl(id))) : loadTex(lo(id));
   let tex = null; try { tex = await Promise.race([texP, new Promise((_, r) => setTimeout(r, 2500))]); } catch {}
   hotGroup.visible = false;
   await tween(520, e => { xrWalkOff.copy(fwd).multiplyScalar(-1.1 * e); setFade(.88 * e); });       // step forward through the doorway
@@ -1968,7 +2037,34 @@ function openTour(id){
   tour.classList.add('open'); document.body.style.overflow = 'hidden';
   if (!ok) { $('tErr').style.display = 'grid'; $('tErr').style.backgroundImage = `url(${lo(id)})`; return; }
   resize(); $('tHint').style.opacity = 1; setTimeout(hideHint, 4000);
-  go(id);
+  if (firstLoad) firstLoad = firstLoad.then(() => go(id)); else firstOpen(id);
+}
+// The very first room: a short loader with real progress; the tour opens only once that room is downloaded, decoded and on
+// the GPU, so it is razor-sharp from the first frame. Every later room is preloaded, so it never shows again.
+let firstLoad = null;
+function firstOpen(id){
+  let el = $('tBoot');
+  if (!el) {
+    const st = document.createElement('style');
+    st.textContent = `.t-boot{position:absolute;inset:0;z-index:40;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#14262a 0%,#070c0d 70%);transition:opacity .45s;color:#f5efe0;font-family:Jost,Arial,sans-serif}
+.t-boot.done{opacity:0;pointer-events:none}.t-boot .in{display:grid;justify-items:center;gap:18px}
+.t-boot .pc{font:italic 500 clamp(44px,7vw,72px)/1 Georgia,serif;color:#f3dc9f;font-variant-numeric:tabular-nums}
+.t-boot .bar{width:min(260px,60vw);height:2px;background:rgba(243,220,159,.18);border-radius:2px;overflow:hidden}
+.t-boot .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#c9a45c,#f3dc9f);transition:width .18s linear}
+.t-boot small{font-size:11px;letter-spacing:.32em;text-transform:uppercase;color:rgba(245,239,224,.6)}`;
+    document.head.appendChild(st);
+    el = document.createElement('div'); el.className = 't-boot'; el.id = 'tBoot';
+    el.innerHTML = '<div class="in"><div class="pc">0%</div><div class="bar"><i></i></div><small>Preparing your tour</small></div>';
+    tour.appendChild(el);
+  }
+  el.classList.remove('done');
+  const pc = el.querySelector('.pc'), bar = el.querySelector('.bar i');
+  let shown = 0; const set = k => { const v = Math.max(shown, Math.min(100, Math.round(k * 100))); shown = v; pc.textContent = v + '%'; bar.style.width = v + '%'; };
+  const big = bigUrl(id); texKeep.add(big);
+  firstLoad = loadTex(big, k => set(k * .92))              // download: 0-92%
+    .then(t => { set(.96); renderer.initTexture(t); set(1); })   // decoded, uploaded to the GPU: 100%
+    .catch(() => {})
+    .then(() => { go(id); setTimeout(() => el.classList.add('done'), 120); });
 }
 window.tourGo = id => { if (!tour.classList.contains('open')) openTour(id); else go(id); };
 function closeTour(){ setTimeout(playSound, 0); hideInfo();
