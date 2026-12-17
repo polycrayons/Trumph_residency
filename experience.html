@@ -1568,13 +1568,47 @@ function labelSprite(text, kind){
   sp.userData.base = sp.scale.clone();
   return sp;
 }
+const xrOn = () => !!(renderer && renderer.xr.isPresenting);
+// free a group's sprite textures before rebuilding it (Quest has little memory; rebuilding every room leaked them)
+function disposeKids(g){
+  for (const o of [...g.children]) { g.remove(o); if (o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } if (o.geometry && !o.isSprite) o.geometry.dispose(); }
+}
+// labels show only for the marker you point at in VR, so nearby names never pile up on top of each other
+function syncLabels(){ for (const o of hotGroup.children) if (o.userData.isLabel) o.visible = TOUCH && !xrOn(); }
+// in VR the HTML info card can't be seen, so the same text is drawn on a panel in the room; point at it again to close
+function panelSprite(title, lines){
+  const s = 2, W = 560 * s, pad = 30 * s, c = document.createElement('canvas'), x = c.getContext('2d');
+  const wrap = (txt, font, max) => { x.font = font; const out = []; let row = ''; for (const w of String(txt).split(' ')) { const t = row ? row + ' ' + w : w; if (x.measureText(t).width > max && row) { out.push(row); row = w; } else row = t; } if (row) out.push(row); return out; };
+  const FT = `600 ${30 * s}px Jost, Arial, sans-serif`, FB = `400 ${24 * s}px Jost, Arial, sans-serif`, FS = `500 ${18 * s}px Jost, Arial, sans-serif`;
+  const tl = wrap(title, FT, W - pad * 2), bl = lines.flatMap(l => wrap(l, FB, W - pad * 2));
+  c.width = W; c.height = pad * 2 + tl.length * 40 * s + 14 * s + bl.length * 34 * s + 34 * s;
+  x.fillStyle = 'rgba(10,20,21,.92)'; roundRect(x, 2 * s, 2 * s, W - 4 * s, c.height - 4 * s, 18 * s); x.fill();
+  x.lineWidth = 2 * s; x.strokeStyle = '#d6b46f'; x.stroke();
+  x.textBaseline = 'top'; let y = pad;
+  x.font = FT; x.fillStyle = '#f3dc9f'; for (const l of tl) { x.fillText(l, pad, y); y += 40 * s; }
+  y += 14 * s; x.font = FB; x.fillStyle = '#f5efe0'; for (const l of bl) { x.fillText(l, pad, y); y += 34 * s; }
+  x.font = FS; x.fillStyle = 'rgba(245,239,224,.6)'; x.fillText('Point here and press to close', pad, y + 6 * s);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false, transparent:true}));
+  const h = 2.6 * c.height / c.width * 1.6; sp.scale.set(h * c.width / c.height, h, 1); sp.renderOrder = 15; sp.userData.base = sp.scale.clone();
+  return sp;
+}
+let xrPanel = null;
+function closeXrInfo(){ if (xrPanel) { hotGroup.remove(xrPanel); xrPanel.material.map.dispose(); xrPanel.material.dispose(); xrPanel = null; } }
+function xrInfo(it, sp){
+  const same = xrPanel && xrPanel.userData.from === sp; closeXrInfo(); if (same) return;
+  const p = panelSprite(it.title, it.lines);
+  const v = sp.position.clone().normalize(), side = new THREE.Vector3(0, 1, 0).cross(v).normalize();
+  p.position.copy(v).multiplyScalar(8.2).addScaledVector(side, -(p.scale.x / 2 + .5));   // beside the (i), a little closer than the markers
+  p.userData.from = sp; p.userData.act = closeXrInfo; xrPanel = p; hotGroup.add(p);
+}
 function imageSprite(src, w, h){
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({depthTest:false, transparent:true}));
   loadTex(src).then(t => { sp.material.map = t; sp.material.needsUpdate = true; });
   sp.scale.set(w, h, 1); sp.renderOrder = 9; return sp;
 }
 function buildHotspots(p){
-  hotGroup.clear();
+  xrPanel = null; disposeKids(hotGroup);
   for (const l of p.links) {
     // gold ring only; its name appears when you point at it, so nearby rings never pile up
     const pitch = Math.max(-40, l.pitch);
@@ -1582,14 +1616,14 @@ function buildHotspots(p){
     sp.position.copy(dir(l.yaw, pitch).multiplyScalar(10));
     sp.userData.go = l.to; if (l.ay !== undefined) sp.userData.arrive = [l.ay, l.ap]; hotGroup.add(sp);
     const lb = labelSprite(P[l.to].label, 'tag');
-    lb.position.copy(dir(l.yaw, pitch - 4.2).multiplyScalar(9.6));
+    lb.position.copy(dir(l.yaw, pitch - 5.4).multiplyScalar(9.6));   // fully below the ring, no overlap
     lb.scale.multiplyScalar(1.15); lb.userData.base = lb.scale.clone();
-    lb.renderOrder = 12; lb.visible = TOUCH; lb.userData.isLabel = true;
+    lb.renderOrder = 12; lb.visible = TOUCH && !xrOn(); lb.userData.isLabel = true;
     sp.userData.label = lb; hotGroup.add(lb);
   }
   for (const it of p.info || []) {
     const sp = labelSprite('', 'info'); sp.position.copy(dir(it.yaw, it.pitch).multiplyScalar(9.4)); sp.renderOrder = 11;
-    sp.userData.act = () => showInfo(it, sp); hotGroup.add(sp);
+    sp.userData.act = () => xrOn() ? xrInfo(it, sp) : showInfo(it, sp); hotGroup.add(sp);
   }
   for (const t of p.tags) { const sp = labelSprite(t.text, 'tag'); sp.position.copy(dir(t.yaw, t.pitch).multiplyScalar(10)); hotGroup.add(sp); }
   for (const im of p.images) {
@@ -1628,7 +1662,7 @@ async function go(id, opts = {}){
     mesh.material.map = t1; mesh.material.needsUpdate = true;
   } catch (err) { console.warn(err); }
   $('tLoad').classList.remove('on');
-  placeDock();
+  if (xrOn()) buildDock();
 }
 async function upgrade(id, mesh, p){
   try {
@@ -1637,7 +1671,7 @@ async function upgrade(id, mesh, p){
     if (current !== id) return;
     mesh.material.map = t1; mesh.material.needsUpdate = true;
   } catch (err) { console.warn(err); }
-  placeDock();
+  if (xrOn()) buildDock();
 }
 function fadeIn(mesh, ms = 450){
   const start = performance.now(), old = curMesh; curMesh = mesh;
@@ -1693,7 +1727,7 @@ function pick(){ return raycaster.intersectObjects([...hotGroup.children, ...(do
 let hovered = null;
 function setHover(o){
   if (hovered === o) return;
-  if (hovered) { hovered.scale.copy(hovered.userData.base); if (hovered.userData.label && !TOUCH) hovered.userData.label.visible = false; }
+  if (hovered) { hovered.scale.copy(hovered.userData.base); if (hovered.userData.label && (!TOUCH || xrOn())) hovered.userData.label.visible = false; }
   hovered = o; if (o) { o.scale.copy(o.userData.base).multiplyScalar(1.15); if (o.userData.label) o.userData.label.visible = true; }
   renderer.domElement.style.cursor = o ? 'pointer' : '';
 }
@@ -1715,7 +1749,9 @@ function click(e){
   raycaster.setFromCamera(ndc(e), camera); const h = pick();
   if (h) activate(h.object);
 }
+let lastAct = 0;
 function activate(o){
+  const now = performance.now(); if (now - lastAct < 650) return; lastAct = now;
   if (o.userData.go) { const v = o.position.clone().normalize(); walk(o.userData.go, o.userData.arrive, yawOf(v), pitchOf(v)); }
   else if (o.userData.act) o.userData.act();
 }
@@ -1809,8 +1845,8 @@ function setupXR(){
       try {
         const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor']});
         await renderer.xr.setSession(s);
-        s.addEventListener('end', () => { dock && (dock.visible = false); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); resize(); });
-        dock.visible = true; xrFit(); placeDock();
+        s.addEventListener('end', () => { dock && (dock.visible = false); dockPlaced = false; closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
+        hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
       } catch (err) { noVR(); }
     };
   }).catch(() => {});
@@ -1818,7 +1854,9 @@ function setupXR(){
     const c = renderer.xr.getController(i);
     const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({color:0xf3dc9f}));
     line.scale.z = 12; c.add(line);
-    const press = () => { const h = xrPick(c); if (h) activate(h.object); };
+    c.addEventListener('connected', () => { c.userData.on = true; line.visible = true; });
+    c.addEventListener('disconnected', () => { c.userData.on = false; line.visible = false; });
+    const press = () => { if (!c.userData.on) return; const h = xrPick(c); if (h) activate(h.object); };
     c.addEventListener('select', press);            // trigger (or pinch with hand tracking)
     c.addEventListener('squeeze', press);           // grip button works too
     c.userData.line = line;
@@ -1852,24 +1890,30 @@ function xrGaze(now){
 }
 function buildDock(){
   if (!dock) return;
-  dock.clear();
+  setHover(null); disposeKids(dock);
   const g = current ? groupOf(current) : null;
-  // room name on its own row above; Previous · Exit VR · Next in one row below, spaced by their real widths (no overlap)
-  const title = current ? P[current].label : '';
-  if (title) { const t = labelSprite(title, 'tag'); t.scale.multiplyScalar(.95); t.userData.base = t.scale.clone(); t.position.set(0, .34, 0); dock.add(t); }
-  const btns = [['‹ Previous', () => step(-1)], ['Exit VR', () => renderer.xr.getSession()?.end()], ['Next ›', () => step(1)]]
-    .filter(([, f], i) => i === 1 || g).map(([t, act]) => { const sp = labelSprite(t, 'btn'); sp.scale.multiplyScalar(.8); sp.userData.base = sp.scale.clone(); sp.userData.act = act; return sp; });
-  const GAP = .14, total = btns.reduce((w, b) => w + b.scale.x, 0) + GAP * (btns.length - 1);
-  let x = -total / 2;
-  for (const b of btns) { b.position.set(x + b.scale.x / 2, 0, 0); x += b.scale.x + GAP; dock.add(b); }
+  const mk = (t, kind, k, act) => { const sp = labelSprite(t, kind); sp.scale.multiplyScalar(k); sp.userData.base = sp.scale.clone(); sp.renderOrder = 20; if (act) sp.userData.act = act; dock.add(sp); return sp; };
+  // row 1: room name · row 2: Previous and Next, far apart · row 3: Exit VR on its own, so it is never pressed by mistake
+  if (current) mk(P[current].label, 'tag', 1, null).position.set(0, .5, 0);
+  if (g) {
+    const prev = mk('‹ Previous', 'btn', .9, () => step(-1)), next = mk('Next ›', 'btn', .9, () => step(1));
+    const GAP = .3, w = Math.max(prev.scale.x, next.scale.x);      // equal slots; hover grows a button 15%, still well inside the gap
+    prev.position.set(-(w + GAP) / 2, 0, 0); next.position.set((w + GAP) / 2, 0, 0);
+  }
+  const ex = mk('Exit VR', 'tag', .85, () => renderer.xr.getSession()?.end()); ex.position.set(0, g ? -.5 : 0, 0);
 }
-function placeDock(){
-  if (!dock || !renderer.xr.isPresenting) return;
-  buildDock();
-  const xc = renderer.xr.getCamera(); const d = new THREE.Vector3(); xc.getWorldDirection(d); d.y = 0; d.normalize();
-  const pos = new THREE.Vector3().setFromMatrixPosition(xc.matrixWorld);
-  dock.position.copy(pos).addScaledVector(d, 2.4).add(new THREE.Vector3(0, -.95, 0));   // comfortable: a little below eye level, arm's-length-plus
-  dock.lookAt(pos.x, dock.position.y, pos.z);
+let dockPlaced = false;
+const _hd = new THREE.Vector3(), _hp = new THREE.Vector3(), _dd = new THREE.Vector3();
+function headFlat(){ const xc = renderer.xr.getCamera(); xc.getWorldDirection(_hd); _hd.y = 0; if (_hd.lengthSq() < 1e-6) _hd.set(0, 0, -1); _hd.normalize(); _hp.setFromMatrixPosition(xc.matrixWorld); }
+// the dock stays put while you look around, and comes back in front of you once you turn well away from it
+function dockFar(){ headFlat(); _dd.copy(dock.position).sub(_hp); _dd.y = 0; return _dd.lengthSq() < 1e-6 || _dd.normalize().dot(_hd) < Math.cos(THREE.MathUtils.degToRad(60)); }
+function placeDock(rebuild){
+  if (!dock || !xrOn()) return;
+  if (rebuild !== false) buildDock();
+  headFlat();
+  dock.position.copy(_hp).addScaledVector(_hd, 2).add(new THREE.Vector3(0, -.75, 0));   // 2 m ahead, a little below eye level: easy to point at, out of the way of the room
+  dock.lookAt(_hp.x, dock.position.y, _hp.z);
+  dockPlaced = true;
 }
 function step(k){
   const g = groupOf(current); if (!g) return;
@@ -1886,7 +1930,8 @@ function loop(){
   fxTime.value = now / 1000;
   if (renderer.xr.isPresenting) {
     let hov = null;
-    for (const c of ctrls) { const h = xrPick(c); if (h) hov = h.object;
+    if (!dockPlaced || dockFar()) placeDock(!dockPlaced);
+    for (const c of ctrls) { if (!c.userData.on) continue; const h = xrPick(c); if (h) hov = h.object;
       if (c.userData.line) { c.userData.line.material.color.setHex(h ? 0x00e676 : 0xf3dc9f); c.userData.line.scale.z = h ? Math.max(.3, h.distance) : 12; } }
     const g = xrGaze(now); setHover(hov || g);
   } else {
