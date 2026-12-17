@@ -1395,7 +1395,7 @@ function init(){
   renderer.xr.setReferenceSpaceType('local-floor');   // y = 0 is your real floor, so the head sits at your true eye height (about 1.6 m standing)
   $('stage').appendChild(renderer.domElement);
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(fov, 1, .1, 200); camera.layers.enable(1);   // screen view shows the left eye of stereo rooms
+  camera = new THREE.PerspectiveCamera(fov, 1, .1, 1000); camera.layers.enable(1);   // screen view shows the left eye of stereo rooms
   rig = new THREE.Group(); rig.add(camera); scene.add(rig);
   panoGroup = new THREE.Group(); scene.add(panoGroup);
   hotGroup = new THREE.Group(); scene.add(hotGroup);
@@ -1925,9 +1925,11 @@ function gyroQuat(){
 }
 
 // ---- WebXR ----
-// In VR the panorama is shown at a natural room distance (XR_R metres) instead of 50 m, so walls, furniture and people
-// read at true scale; the gold rings sit just in front of the walls, and image overlays stay locked to the panorama.
-const XR_R = 4.5;   // room-sized: walls about 4.5 m away; the sphere stays centred on your eyes every frame
+// A 360 photo is taken from one point, so it has no real depth. On a small sphere both eyes see every wall, the floor and the
+// ceiling at the same distance (the floor looked 4.5 m below you, so rooms felt giant). Shown far away, both eyes see the
+// same image, the eyes give no false depth, and scale comes from the photo's own perspective, shot at eye height: natural.
+// The sphere stays centred on your eyes every frame, so it is the same in every direction.
+const XR_R = 150;
 // Your real eye height above your real floor (from the headset's local-floor space; never added on top of it).
 // The lower half of the panorama is laid onto a flat floor that far below your eyes (same idea as three.js GroundedSkybox),
 // so the floor in the photo sits on your real floor and furniture and doors read at true size, in every direction.
@@ -2126,9 +2128,9 @@ async function xrWalk(id, arrive, fwd){
   let tex = null; try { tex = await Promise.race([loadTex(bigUrl(id)), new Promise((_, r) => setTimeout(r, 1800))]); } catch {}
   if (!tex) try { tex = await Promise.race([loadTex(lo(id)), new Promise((_, r) => setTimeout(r, 1500))]); } catch {}
   hotGroup.visible = false;
-  await tween(520, e => { xrWalkOff.copy(fwd).multiplyScalar(-1.1 * e); setFade(.88 * e); });       // step forward through the doorway
+  await tween(520, e => { xrWalkOff.copy(fwd).multiplyScalar(-XR_R * .24 * e); setFade(.88 * e); });       // step forward through the doorway
   go(id, {arrive, tex, walkIn:true});
-  await tween(650, e => { xrWalkOff.copy(fwd).multiplyScalar(.9 * (1 - e)); setFade(.88 * (1 - e)); });  // arrive, slowing to a stop
+  await tween(650, e => { xrWalkOff.copy(fwd).multiplyScalar(XR_R * .2 * (1 - e)); setFade(.88 * (1 - e)); });  // arrive, slowing to a stop
   xrWalkOff.set(0, 0, 0); setFade(0); hotGroup.visible = true; walking = false;
 }
 
@@ -2204,7 +2206,7 @@ function makeLaser(){
   const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
   g.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, .75, 1, 1, 1, 0], 4));   // bright at the hand, fades to nothing
   const line = new THREE.Line(g, new THREE.LineBasicMaterial({color:LASER_IDLE, vertexColors:true, transparent:true, depthWrite:false}));
-  line.scale.z = XR_R * .9; line.name = 'laser';
+  line.scale.z = 4; line.name = 'laser';   // a short, subtle ray until it touches something
   const dot = new THREE.Mesh(new THREE.CircleGeometry(.012, 20), new THREE.MeshBasicMaterial({color:LASER_HIT, transparent:true, opacity:.9, depthTest:false}));
   dot.renderOrder = 40; dot.visible = false; line.userData.dot = dot;
   const grp = new THREE.Group(); grp.add(line); grp.userData.laser = line; return grp;
@@ -2374,8 +2376,8 @@ function loop(){
       const hk = h ? (h.object === vrMenu ? 'm' + ((vmAt(h.uv) || {}).key || '') : h.object.id) : null;
       if (hk !== c.userData.hk) { c.userData.hk = hk; if (hk && hk !== 'm') { haptic(c, .12, 14); UI.hover(panOf(h.point)); } }
       if (ln) {
-        ln.material.color.setHex(h ? LASER_HIT : LASER_IDLE); ln.scale.z = h ? Math.max(.05, h.distance) : XR_R * .9;
-        if (h && dot) { if (!dot.parent) scene.add(dot); dot.position.copy(h.point); dot.quaternion.copy(renderer.xr.getCamera().quaternion); dot.visible = true; }
+        ln.material.color.setHex(h ? LASER_HIT : LASER_IDLE); ln.scale.z = h ? Math.max(.05, h.distance) : 4;
+        if (h && dot) { if (!dot.parent) scene.add(dot); dot.position.copy(h.point); dot.quaternion.copy(renderer.xr.getCamera().quaternion); dot.scale.setScalar(Math.max(1, h.distance / 1.2)); dot.visible = true; }   // same size however far
       }
     }
     // looking at a marker for 1.5 s opens it only when no hand or controller is around (otherwise it would fire by accident)
