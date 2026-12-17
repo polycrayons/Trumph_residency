@@ -320,7 +320,7 @@ footer img{height:60px;width:auto}
 .d-list .room[aria-current="true"] i{opacity:1}
 .d-view{padding:12px 18px;display:grid;gap:16px}
 .minimap{position:absolute;right:18px;bottom:80px;width:min(260px,40vw);background:rgba(10,24,26,.85);border:1px solid var(--line);padding:10px}
-.minimap .mm{position:relative}
+.minimap .mm{position:relative;overflow:hidden}
 .minimap img{width:100%;opacity:.9}
 .minimap .dot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--gold);border:2px solid var(--ink);padding:0;cursor:pointer}
 .minimap .dot:hover{background:var(--gold-hi)}
@@ -328,7 +328,9 @@ footer img{height:60px;width:auto}
 .minimap .me::before{content:"";position:absolute;left:-36px;top:-60px;width:72px;height:60px;background:conic-gradient(from -30deg at 50% 100%, rgba(243,220,159,.55) 0deg 60deg, transparent 60deg);clip-path:polygon(50% 100%,0 0,100% 0)}
 .minimap .me::after{content:"";position:absolute;left:-8px;top:-8px;width:16px;height:16px;border-radius:50%;background:var(--gold-hi);box-shadow:0 0 0 3px rgba(243,220,159,.35)}
 .minimap small{display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin-bottom:6px}
-@media (max-width:600px){.minimap{bottom:auto;top:76px;width:44vw}}
+@media (max-width:600px){.minimap{bottom:auto;top:92px;right:12px;width:42vw;padding:8px}.minimap small{font-size:9px;letter-spacing:.14em}
+.t-title{min-width:0;max-width:calc(50vw - 76px)}.t-title small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.t-title b{font-size:21px;line-height:1.12}
+.t-bottom{width:calc(100% - 20px);gap:6px}.t-bottom .t-btn:not(.wide){width:40px;height:40px}}
 .t-hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(13,31,33,.8);border:1px solid var(--line);padding:14px 20px;font-size:14px;letter-spacing:.08em;transition:opacity .6s;pointer-events:none;text-align:center}
 .t-loading{position:absolute;left:50%;top:80px;transform:translateX(-50%);font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold-hi);opacity:0;transition:opacity .3s}
 .t-loading.on{opacity:1}
@@ -1236,6 +1238,7 @@ function addLive(mesh, p, id){
     mesh.userData.videos = (mesh.userData.videos || []).concat(v);
   }
 }
+const xrSharp = {value:0};
 function makeSphere(p){
   let g;
   if (p.partial) {
@@ -1245,6 +1248,19 @@ function makeSphere(p){
   g.scale(-1, 1, 1);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({transparent:true, opacity:0, depthWrite:false}));
   m.rotation.y = -Math.PI / 2;
+  m.material.onBeforeCompile = sh => {                    // VR only (xrSharp = 0 on screen): a light unsharp mask
+    sh.uniforms.xrSharp = xrSharp;
+    sh.fragmentShader = 'uniform float xrSharp;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+      #ifdef USE_MAP
+        vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+        if (xrSharp > 0.0) {
+          vec2 ts = 1.0 / vec2(textureSize(map, 0));
+          vec4 nb = texture2D(map, vMapUv + vec2(ts.x, 0.0)) + texture2D(map, vMapUv - vec2(ts.x, 0.0)) + texture2D(map, vMapUv + vec2(0.0, ts.y)) + texture2D(map, vMapUv - vec2(0.0, ts.y));
+          sampledDiffuseColor.rgb = clamp(sampledDiffuseColor.rgb + (sampledDiffuseColor.rgb - nb.rgb * 0.25) * xrSharp, 0.0, 1.0);
+        }
+        diffuseColor *= sampledDiffuseColor;
+      #endif`);
+  };
   // stereo: true = one over-under image, top half for the left eye, bottom half for the right eye. In VR each eye sees only
   // its half (three.js draws layer 1 to the left eye, layer 2 to the right); on screen the left-eye half is shown.
   if (p.stereo && !p.partial) {
@@ -1649,8 +1665,8 @@ function setupXR(){
         await renderer.xr.setSession(s);
         // ask the Quest for a steady 90 Hz (falls back to 72 Hz), the panorama is light enough to hold it
         try { const fr = s.supportedFrameRates ? [...s.supportedFrameRates] : []; const want = fr.includes(90) ? 90 : fr.includes(72) ? 72 : 0; if (want && s.updateTargetFrameRate) s.updateTargetFrameRate(want).catch(() => {}); } catch {}
-        s.addEventListener('end', () => { setFade(0); xrWalkOff.set(0, 0, 0); if (hcard) hcard.visible = false; cardFor = null; dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; groundAll(false); closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
-        hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
+        s.addEventListener('end', () => { xrSharp.value = 0; setFade(0); xrWalkOff.set(0, 0, 0); if (hcard) hcard.visible = false; cardFor = null; dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; groundAll(false); closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
+        xrSharp.value = .55; hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
       } catch (err) { noVR(); }
     };
   }).catch(() => {});
@@ -1768,9 +1784,10 @@ async function xrWalk(id, arrive, fwd){
   walking = true; setHover(null); closeVrMenu(); if (hcard) hcard.visible = false; cardFor = null;
   if (!fwd) { headFlat(); fwd = _hd.clone(); } else { fwd = fwd.clone(); fwd.y = 0; if (fwd.lengthSq() < 1e-6) { headFlat(); fwd.copy(_hd); } fwd.normalize(); }
   UI.whoosh();
-  loadTex(bigUrl(id)); texKeep.add(bigUrl(id));
-  const texP = texReady(bigUrl(id)) ? Promise.resolve(texReady(bigUrl(id))) : loadTex(lo(id));
-  let tex = null; try { tex = await Promise.race([texP, new Promise((_, r) => setTimeout(r, 2500))]); } catch {}
+  texKeep.add(bigUrl(id));
+  // the sharp image (usually preloaded already); the tiny preview only if the network is very slow
+  let tex = null; try { tex = await Promise.race([loadTex(bigUrl(id)), new Promise((_, r) => setTimeout(r, 1800))]); } catch {}
+  if (!tex) try { tex = await Promise.race([loadTex(lo(id)), new Promise((_, r) => setTimeout(r, 1500))]); } catch {}
   hotGroup.visible = false;
   await tween(520, e => { xrWalkOff.copy(fwd).multiplyScalar(-1.1 * e); setFade(.88 * e); });       // step forward through the doorway
   go(id, {arrive, tex, walkIn:true});
