@@ -1794,7 +1794,7 @@ function setupXR(){
       try {
         const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor']});
         await renderer.xr.setSession(s);
-        s.addEventListener('end', () => { dock && (dock.visible = false); resize(); });
+        s.addEventListener('end', () => { dock && (dock.visible = false); if (reticle) reticle.visible = false; gazeT = gazeO = null; resize(); });
         dock.visible = true; placeDock();
       } catch (err) { noVR(); }
     };
@@ -1803,7 +1803,10 @@ function setupXR(){
     const c = renderer.xr.getController(i);
     const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({color:0xf3dc9f}));
     line.scale.z = 12; c.add(line);
-    c.addEventListener('select', () => { const h = xrPick(c); if (h) activate(h.object); });
+    const press = () => { const h = xrPick(c); if (h) activate(h.object); };
+    c.addEventListener('select', press);            // trigger (or pinch with hand tracking)
+    c.addEventListener('squeeze', press);           // grip button works too
+    c.userData.line = line;
     scene.add(c); ctrls.push(c);
   }
   // in-VR dock: previous / title / next / exit
@@ -1811,7 +1814,27 @@ function setupXR(){
   buildDock();
 }
 const tmpM = new THREE.Matrix4();
-function xrPick(c){ tmpM.identity().extractRotation(c.matrixWorld); raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld); raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpM); return pick(); }
+// sprites (the gold markers and the VR dock) can only be hit when the raycaster knows the camera: in VR that is the XR camera
+function xrPick(c){ c.updateMatrixWorld(true); raycaster.camera = renderer.xr.getCamera(); tmpM.identity().extractRotation(c.matrixWorld); raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld); raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpM); return pick(); }
+// gaze: look at a marker for 1.5 s and it opens (works with no controller and if a trigger misbehaves)
+let gazeT = null, gazeO = null, reticle = null;
+const GAZE_MS = 1500, gazeDir = new THREE.Vector3();
+function xrGaze(now){
+  const xc = renderer.xr.getCamera();
+  if (!reticle) {
+    reticle = new THREE.Mesh(new THREE.RingGeometry(.012, .02, 32), new THREE.MeshBasicMaterial({color:0xf3dc9f, transparent:true, opacity:.85, depthTest:false}));
+    reticle.renderOrder = 999; scene.add(reticle);
+  }
+  raycaster.camera = xc; raycaster.ray.origin.setFromMatrixPosition(xc.matrixWorld);
+  xc.getWorldDirection(gazeDir); raycaster.ray.direction.copy(gazeDir);
+  reticle.position.copy(raycaster.ray.origin).addScaledVector(gazeDir, 1.2); reticle.quaternion.copy(xc.quaternion); reticle.visible = true;
+  const h = pick(), o = h && h.object.userData.go ? h.object : null;   // gaze opens markers only, never the Exit button
+  if (o !== gazeO) { gazeO = o; gazeT = o ? now : null; }
+  const k = gazeT ? Math.min(1, (now - gazeT) / GAZE_MS) : 0;
+  reticle.scale.setScalar(1 + k * 1.4); reticle.material.color.setHex(o ? 0x00e676 : 0xf3dc9f);
+  if (o && k >= 1) { gazeT = null; gazeO = null; activate(o); }
+  return o;
+}
 function buildDock(){
   if (!dock) return;
   dock.clear();
@@ -1845,7 +1868,10 @@ function loop(){
   if (infoOpen) placeInfo();
   fxTime.value = now / 1000;
   if (renderer.xr.isPresenting) {
-    for (const c of ctrls) { const h = xrPick(c); if (h) setHover(h.object); }
+    let hov = null;
+    for (const c of ctrls) { const h = xrPick(c); if (h) hov = h.object;
+      if (c.userData.line) { c.userData.line.material.color.setHex(h ? 0x00e676 : 0xf3dc9f); c.userData.line.scale.z = h ? Math.max(.3, h.distance) : 12; } }
+    const g = xrGaze(now); setHover(hov || g);
   } else {
     if (inertia) { lon += inertia.vlon; lat = THREE.MathUtils.clamp(lat + inertia.vlat, -85, 85); inertia.vlon *= .92; inertia.vlat *= .92; if (Math.abs(inertia.vlon) + Math.abs(inertia.vlat) < .01) inertia = null; }
     if (autoRotate && now - lastInteract > 1500) lon += .04;
