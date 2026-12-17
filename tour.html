@@ -1672,7 +1672,20 @@ function xrFit(){
 }
 // The panorama was photographed from one point, so in VR it must stay centred on your eyes. When it stayed fixed, turning
 // round moved your eyes ~10-20 cm (they sit in front of the neck) and the room looked bigger behind you than in front.
-function xrCentre(){ headFlat(); panoGroup.position.copy(_hp).add(xrWalkOff); hotGroup.position.copy(_hp).add(xrWalkOff); if (xrFadeMesh) xrFadeMesh.position.copy(_hp); }
+// In a room-shaped room the room stays put while you move your head (it is set where your eyes are when you arrive), so near
+// things slide past far ones as in a real room: the strongest cue for how near they are. If you step more than ~35 cm away it
+// eases back around you. Everywhere else the far sphere moves with your head, as before.
+const roomAnchor = {id:null, p:new THREE.Vector3()};
+function xrCentre(){
+  headFlat();
+  let c = _hp;
+  if (roomOn(current)) {
+    if (roomAnchor.id !== current) { roomAnchor.id = current; roomAnchor.p.copy(_hp); }
+    const d = roomAnchor.p.distanceTo(_hp); if (d > .35) roomAnchor.p.lerp(_hp, Math.min(1, (d - .35) * .2));
+    c = roomAnchor.p;
+  } else roomAnchor.id = null;
+  panoGroup.position.copy(c).add(xrWalkOff); hotGroup.position.copy(c).add(xrWalkOff); if (xrFadeMesh) xrFadeMesh.position.copy(_hp);
+}
 const ctrls = [];
 function setupXR(){
   const noVR = () => { const b = $('tVR'); b.lastChild.textContent = 'Open on a VR headset'; setTimeout(() => b.lastChild.textContent = 'Enter VR', 2600); };
@@ -1693,7 +1706,7 @@ function setupXR(){
         await renderer.xr.setSession(s);
         // ask the Quest for a steady 90 Hz (falls back to 72 Hz), the panorama is light enough to hold it
         try { const fr = s.supportedFrameRates ? [...s.supportedFrameRates] : []; const want = fr.includes(90) ? 90 : fr.includes(72) ? 72 : 0; if (want && s.updateTargetFrameRate) s.updateTargetFrameRate(want).catch(() => {}); } catch {}
-        s.addEventListener('end', () => { xrSharp.value = 0; xrDir.value = 0; roomAll(true); setFade(0); xrWalkOff.set(0, 0, 0); if (hcard) hcard.visible = false; cardFor = null; dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
+        s.addEventListener('end', () => { roomAnchor.id = null; xrSharp.value = 0; xrDir.value = 0; roomAll(true); setFade(0); xrWalkOff.set(0, 0, 0); if (hcard) hcard.visible = false; cardFor = null; dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
         xrSharp.value = .55; xrDir.value = 1; hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
       } catch (err) { noVR(); }
     };
