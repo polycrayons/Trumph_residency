@@ -1576,7 +1576,7 @@ function makeSphere(p){
   if (p.partial) {
     const cp = p.cpitch || 0;
     g = new THREE.SphereGeometry(R, 96, 48, Math.PI / 2, Math.PI, THREE.MathUtils.degToRad(90 - (cp + 45)), Math.PI / 2);
-  } else g = new THREE.SphereGeometry(R, 96, 64);
+  } else g = new THREE.SphereGeometry(R, 160, 100);   // finer mesh: straight lines stay straight, also near the top and bottom
   g.scale(-1, 1, 1);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({transparent:true, opacity:0, depthWrite:false}));
   m.rotation.y = -Math.PI / 2;
@@ -1905,8 +1905,11 @@ const XR_R = 4.5;   // room-sized: walls about 4.5 m away; the sphere stays cent
 // The lower half of the panorama is laid onto a flat floor that far below your eyes (same idea as three.js GroundedSkybox),
 // so the floor in the photo sits on your real floor and furniture and doors read at true size, in every direction.
 let eyeH = null, xrFloorRef = true, xrFrames = 0;
+// Off: laying the lower half of the photo onto a flat floor bent straight lines (door frames, wall edges) where the
+// sphere turns into the floor, so the image looked wavy. A pure sphere keeps every line straight.
+const GROUND = false;
 function surfDist(dy){
-  if (!eyeH || dy >= -1e-4) return XR_R;
+  if (!GROUND || !eyeH || dy >= -1e-4) return XR_R;
   const Ry = XR_R * dy, y1 = -1.5 * eyeH;
   return Ry < y1 ? eyeH / -dy : XR_R * (1 - Ry * Ry / (3 * y1 * y1));
 }
@@ -1987,7 +1990,7 @@ function setupXR(){
     c.add(makeLaser());
     c.addEventListener('connected', e => { c.userData.on = true; c.userData.hand = !!e.data.hand; c.userData.src = e.data; });
     c.addEventListener('disconnected', () => { c.userData.on = false; c.userData.hand = false; c.userData.src = null; c.userData.hk = null; });
-    const press = () => { if (!c.userData.on) return; UI.init(); const h = xrPick(c); if (h && activate(h.object)) { haptic(c, .45, 32); UI.click(panOf(h.point)); } };
+    const press = () => { if (!c.userData.on || !inReach(c)) return; UI.init(); const h = xrPick(c); if (h && activate(h.object)) { haptic(c, .45, 32); UI.click(panOf(h.point)); } };
     c.addEventListener('select', press);            // trigger, or pinch with bare hands
     c.addEventListener('squeeze', press);           // grip button works too
     scene.add(c); ctrls.push(c);
@@ -1999,7 +2002,7 @@ function setupXR(){
       HandPrim = XRHandPrimitiveModel;
       const hf = new XRHandModelFactory(), cf = new XRControllerModelFactory();
       for (let i = 0; i < 2; i++) {
-        const grip = renderer.xr.getControllerGrip(i); grip.add(cf.createControllerModel(grip)); scene.add(grip);
+        const grip = renderer.xr.getControllerGrip(i); grip.add(cf.createControllerModel(grip)); scene.add(grip); xrGrips.push(grip);
         const hand = renderer.xr.getHand(i), model = hf.createHandModel(hand, 'mesh'); hand.add(model); scene.add(hand);
         xrHands.push({hand, model});
       }
@@ -2008,7 +2011,11 @@ function setupXR(){
   dock = new THREE.Group(); dock.visible = false; scene.add(dock);
   buildDock();
 }
-let HandPrim = null; const xrHands = [];
+let HandPrim = null; const xrHands = [], xrGrips = [];
+// a real hand or a held controller is always within arm's reach of your head; anything further away (a controller left
+// on a table or sofa, a hand pose the headset has lost and frozen) is not shown, so nothing floats in the room
+const REACH = 1.05, _wp = new THREE.Vector3();
+const inReach = o => { o.getWorldPosition(_wp); return _wp.distanceTo(_hp) < REACH; };
 // warm medium skin tone, soft and slightly velvety; the hand's size comes from your tracked joints, so it is always 1:1
 const SKIN = new THREE.MeshPhysicalMaterial({color:0xb67f5c, roughness:.58, metalness:0, sheen:.35, sheenRoughness:.6, sheenColor:new THREE.Color(0xffd2b8), clearcoat:.04});
 const CUFF = new THREE.MeshStandardMaterial({color:0x14232a, roughness:.92}), TRIM = new THREE.MeshStandardMaterial({color:0xd6b46f, roughness:.35, metalness:.6});
@@ -2022,9 +2029,16 @@ function makeForearm(){
   return g;
 }
 function updateHands(){
+  for (const g of xrGrips) if (g.visible && !inReach(g)) g.visible = false;
   for (const {hand, model} of xrHands) {
     const w = hand.joints && hand.joints['wrist'];
-    model.visible = !!(w && w.visible);                       // a hand that loses tracking disappears instead of freezing in front of you
+    let live = !!(w && w.visible && inReach(w));             // lost or far-away hand: hidden instead of floating in the room
+    if (live) {                                               // a tracked hand always moves a little; a pose frozen for 0.5 s is a ghost
+      const u = model.userData, now = performance.now();
+      if (!u.last || !u.last.equals(_wp)) { u.last = (u.last || new THREE.Vector3()).copy(_wp); u.moved = now; }   // any change at all, even sub-millimetre jitter
+      if (now - u.moved > 500) live = false;
+    }
+    model.visible = live;
     const mc = model.motionController;
     if (mc && mc.failed && HandPrim && model.xrInputSource) {  // the realistic model could not be downloaded: simple joint spheres instead
       model.clear(); model.motionController = new HandPrim(model, hand, null, model.xrInputSource.handedness, {primitive:'sphere'});
@@ -2262,13 +2276,13 @@ function loop(){
     if (eyeH === null && ++xrFrames > 20) {               // wait for a steady head pose, then read the real eye height
       headFlat(); eyeH = xrFloorRef && _hp.y > .8 && _hp.y < 2.2 ? _hp.y : 1.6; xrFit();
     }
-    if (eyeH) groundAll(true);                            // new rooms are laid onto the floor as they load (no work once done)
+    if (GROUND && eyeH) groundAll(true);
     xrCentre(); placeDock(); updateHands();
     let inputs = 0;
     for (const c of ctrls) {
       const ln = c.children[0] && c.children[0].userData.laser; if (ln) ln.visible = !!c.userData.on;
       const dot = ln && ln.userData.dot; if (dot) dot.visible = false;
-      if (!c.userData.on) continue; inputs++;
+      if (!c.userData.on || !inReach(c)) { if (ln) ln.visible = false; c.userData.hk = null; continue; } inputs++;
       const h = xrPick(c); if (h) hov = h.object;
       // something new under the pointer (a marker, a button, or another row of the menu): faint tick + tiny buzz
       const hk = h ? (h.object === vrMenu ? 'm' + ((vmAt(h.uv) || {}).key || '') : h.object.id) : null;
