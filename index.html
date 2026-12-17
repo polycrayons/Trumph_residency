@@ -1025,7 +1025,7 @@ function init(){
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.xr.enabled = true;
-  renderer.xr.setReferenceSpaceType('local');
+  renderer.xr.setReferenceSpaceType('local-floor');   // y = 0 is your real floor, so the head sits at your true eye height (about 1.6 m standing)
   $('stage').appendChild(renderer.domElement);
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(fov, 1, .1, 200);
@@ -1237,7 +1237,7 @@ function xrInfo(it, sp){
   const p = panelSprite(it.title, it.lines);
   const v = sp.position.clone().normalize(), side = new THREE.Vector3(0, 1, 0).cross(v).normalize();
   p.position.copy(v).multiplyScalar(8.2).addScaledVector(side, -(p.scale.x / 2 + .5));   // beside the (i), a little closer than the markers
-  p.userData.from = sp; p.userData.act = closeXrInfo; xrPanel = p; hotGroup.add(p);
+  p.material.depthTest = true; p.userData.from = sp; p.userData.act = closeXrInfo; xrPanel = p; hotGroup.add(p);
 }
 function imageSprite(src, w, h){
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({depthTest:false, transparent:true}));
@@ -1463,7 +1463,7 @@ function gyroQuat(){
 // ---- WebXR ----
 // In VR the panorama is shown at a natural room distance (XR_R metres) instead of 50 m, so walls, furniture and people
 // read at true scale; the gold rings sit just in front of the walls, and image overlays stay locked to the panorama.
-const XR_R = 10;
+const XR_R = 4;   // room-sized sphere; it is kept centred on your eyes every frame, so scale is the same in every direction
 // In VR markers are drawn much smaller than on screen (rings ~62% smaller, names and (i) ~50-60% smaller)
 const XR_K = {ring:.38, label:.5, info:.4, tag:.5};
 function xrFit(){
@@ -1473,6 +1473,7 @@ function xrFit(){
   for (const o of hotGroup.children) {
     const u = o.userData;
     if (u.img) { const f = on ? XR_R * .96 / (20 * kh) : 1; o.position.copy(u.p0).multiplyScalar(f); o.scale.copy(u.s0).multiplyScalar(f); continue; }
+    if (o.material) o.material.depthTest = on;          // VR: your hands draw in front of markers, as in real life
     if (!u.base || u.from) continue;                      // the VR info panel sizes itself
     if (!u.b0) u.b0 = u.base.clone();
     const k = !on ? 1 : u.go ? XR_K.ring : u.isLabel ? XR_K.label : u.act ? XR_K.info : XR_K.tag;
@@ -1492,28 +1493,55 @@ function setupXR(){
     if (!sup) return;
     $('tVR').onclick = async () => {
       try {
-        const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor']});
+        const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor', 'hand-tracking']});
+        let floor = true; try { await s.requestReferenceSpace('local-floor'); } catch { floor = false; }
+        renderer.xr.setReferenceSpaceType(floor ? 'local-floor' : 'local');
         await renderer.xr.setSession(s);
         s.addEventListener('end', () => { dock && (dock.visible = false); dockPlaced = false; closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
         hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
       } catch (err) { noVR(); }
     };
   }).catch(() => {});
+  // soft light, only for the hands and controllers (the panorama is unlit and is not affected)
+  scene.add(new THREE.HemisphereLight(0xfff6e8, 0x3a3530, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(.5, 2, 1); scene.add(sun);
   for (let i = 0; i < 2; i++) {
-    const c = renderer.xr.getController(i);
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({color:0xf3dc9f}));
-    line.scale.z = 12; c.add(line);
-    c.addEventListener('connected', () => { c.userData.on = true; line.visible = true; });
-    c.addEventListener('disconnected', () => { c.userData.on = false; line.visible = false; });
+    const c = renderer.xr.getController(i);              // target-ray space: the same pointing ray the Quest menus use
+    c.add(makeLaser());
+    c.addEventListener('connected', e => { c.userData.on = true; c.userData.hand = !!e.data.hand; });
+    c.addEventListener('disconnected', () => { c.userData.on = false; c.userData.hand = false; });
     const press = () => { if (!c.userData.on) return; const h = xrPick(c); if (h) activate(h.object); };
-    c.addEventListener('select', press);            // trigger (or pinch with hand tracking)
+    c.addEventListener('select', press);            // trigger, or pinch with bare hands
     c.addEventListener('squeeze', press);           // grip button works too
-    c.userData.line = line;
     scene.add(c); ctrls.push(c);
   }
-  // in-VR dock: previous / title / next / exit
+  // 3D hands (bare-hand tracking, every finger) and Quest controller models (when you hold controllers).
+  // Loaded only on a VR headset, so the normal page never waits for them.
+  Promise.all([import('./lib/jsm/webxr/XRHandModelFactory.js'), import('./lib/jsm/webxr/XRControllerModelFactory.js'), import('./lib/jsm/webxr/XRHandPrimitiveModel.js')])
+    .then(([{XRHandModelFactory}, {XRControllerModelFactory}, {XRHandPrimitiveModel}]) => {
+      const hf = new XRHandModelFactory(), cf = new XRControllerModelFactory();
+      for (let i = 0; i < 2; i++) {
+        const grip = renderer.xr.getControllerGrip(i); grip.add(cf.createControllerModel(grip)); scene.add(grip);
+        const hand = renderer.xr.getHand(i), model = hf.createHandModel(hand, 'mesh'); hand.add(model); scene.add(hand);
+        // if the realistic hand model can't be downloaded, fall back to simple joint spheres so a hand is still shown
+        hand.addEventListener('connected', e => setTimeout(() => {
+          if (!model.children.length && e.data.hand) model.motionController = new XRHandPrimitiveModel(model, hand, null, e.data.handedness, {primitive:'sphere'});
+        }, 5000));
+      }
+    }).catch(err => console.warn('VR hands', err));
+  // in-VR dock: just a small Exit VR at the bottom edge of the view
   dock = new THREE.Group(); dock.visible = false; scene.add(dock);
   buildDock();
+}
+const LASER_IDLE = 0xf3dc9f, LASER_HIT = 0x7dffb0;
+function makeLaser(){
+  const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+  g.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, .75, 1, 1, 1, 0], 4));   // bright at the hand, fades to nothing
+  const line = new THREE.Line(g, new THREE.LineBasicMaterial({color:LASER_IDLE, vertexColors:true, transparent:true, depthWrite:false}));
+  line.scale.z = XR_R * .9; line.name = 'laser';
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(.012, 20), new THREE.MeshBasicMaterial({color:LASER_HIT, transparent:true, opacity:.9, depthTest:false}));
+  dot.renderOrder = 40; dot.visible = false; line.userData.dot = dot;
+  const grp = new THREE.Group(); grp.add(line); grp.userData.laser = line; return grp;
 }
 const tmpM = new THREE.Matrix4();
 // sprites (the gold markers and the VR dock) can only be hit when the raycaster knows the camera: in VR that is the XR camera
@@ -1540,7 +1568,7 @@ function xrGaze(now){
 function buildDock(){
   if (!dock || dock.children.length) return;           // built once: no Previous / Next in VR, only a small Exit
   const ex = labelSprite('Exit VR', 'tag'); ex.material.opacity = .8;
-  ex.scale.multiplyScalar(.16); ex.userData.base = ex.scale.clone(); ex.renderOrder = 30;
+  ex.scale.multiplyScalar(.16); ex.userData.base = ex.scale.clone(); ex.renderOrder = 30; ex.material.depthTest = true;
   ex.userData.act = () => renderer.xr.getSession()?.end(); dock.add(ex);
 }
 let dockPlaced = false, dockYaw = 0;
@@ -1573,9 +1601,20 @@ function loop(){
   if (renderer.xr.isPresenting) {
     let hov = null;
     xrCentre(); placeDock();
-    for (const c of ctrls) { if (!c.userData.on) continue; const h = xrPick(c); if (h) hov = h.object;
-      if (c.userData.line) { c.userData.line.material.color.setHex(h ? 0x00e676 : 0xf3dc9f); c.userData.line.scale.z = h ? Math.max(.3, h.distance) : 12; } }
-    const g = xrGaze(now); setHover(hov || g);
+    let inputs = 0;
+    for (const c of ctrls) {
+      const ln = c.children[0] && c.children[0].userData.laser; if (ln) ln.visible = !!c.userData.on;
+      const dot = ln && ln.userData.dot; if (dot) dot.visible = false;
+      if (!c.userData.on) continue; inputs++;
+      const h = xrPick(c); if (h) hov = h.object;
+      if (ln) {
+        ln.material.color.setHex(h ? LASER_HIT : LASER_IDLE); ln.scale.z = h ? Math.max(.05, h.distance) : XR_R * .9;
+        if (h && dot) { if (!dot.parent) scene.add(dot); dot.position.copy(h.point); dot.quaternion.copy(renderer.xr.getCamera().quaternion); dot.visible = true; }
+      }
+    }
+    // looking at a marker for 1.5 s opens it only when no hand or controller is around (otherwise it would fire by accident)
+    let g = null; if (inputs) { if (reticle) reticle.visible = false; gazeT = gazeO = null; } else g = xrGaze(now);
+    setHover(hov || g);
   } else {
     if (inertia) { lon += inertia.vlon; lat = THREE.MathUtils.clamp(lat + inertia.vlat, -85, 85); inertia.vlon *= .92; inertia.vlat *= .92; if (Math.abs(inertia.vlon) + Math.abs(inertia.vlat) < .01) inertia = null; }
     if (autoRotate && now - lastInteract > 1500) lon += .04;
