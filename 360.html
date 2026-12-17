@@ -244,7 +244,7 @@ footer img{height:60px;width:auto}
 
 
 /* ===== scroll-scrubbed fly-through ===== */
-.fly{height:1100vh;padding:0}
+.fly{height:1280vh;padding:0}
 .fly .pin{position:sticky;top:0;height:100vh;overflow:hidden;background:#000}
 .fly canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .fly-shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(11,23,25,.8) 0%,rgba(11,23,25,.35) 34%,rgba(11,23,25,0) 60%),linear-gradient(0deg,rgba(11,23,25,.6),transparent 30%);pointer-events:none}
@@ -628,12 +628,12 @@ body.tourmode #tClose{display:none}
       </div>
       <span class="cue"><i></i>Scroll to explore</span>
     </div>
-        <div class="fly-cap" data-f="18"><span class="no"><b>01</b> / 06</span><span class="kicker">Aerial</span><h2>A tower above <em>Seven Bungalows</em></h2><button class="btn solid" data-pano="41269EB3_6DD8_97DF_4164_87DE8497C7BA" type="button" style="margin-top:20px">Aerial 360° <span class="ar">↗</span></button></div>
-    <div class="fly-cap" data-f="66"><span class="no"><b>02</b> / 06</span><span class="kicker">Shopping</span><h2>Jewellery showrooms <em>at street level</em></h2><button class="btn solid" data-pano="67B85383_7383_3053_41D9_A7B27B0A93B7" type="button" style="margin-top:20px">Showroom in 360° <span class="ar">↗</span></button></div>
-    <div class="fly-cap" data-f="102"><span class="no"><b>03</b> / 06</span><span class="kicker">Lobby</span><h2>Marble and bronze <em>welcome</em></h2><button class="btn solid" data-pano="07D516CE_0827_E116_4184_3E554800152F" type="button" style="margin-top:20px">Lobby in 360° <span class="ar">↗</span></button></div>
-    <div class="fly-cap" data-f="162"><span class="no"><b>04</b> / 06</span><span class="kicker">Lift lobby</span><h2>Your private <em>way up</em></h2><button class="btn solid" data-pano="07D516CE_0827_E116_4184_3E554800152F" type="button" style="margin-top:20px">Lobby in 360° <span class="ar">↗</span></button></div>
-    <div class="fly-cap" data-f="204"><span class="no"><b>05</b> / 06</span><span class="kicker">Fitness centre</span><h2>Train <em>with a view</em></h2><button class="btn solid" data-pano="DFEA5D41_8139_B36C_41C9_792FC36249D3" type="button" style="margin-top:20px">Fitness centre in 360° <span class="ar">↗</span></button></div>
-    <div class="fly-cap" data-f="296"><span class="no"><b>06</b> / 06</span><span class="kicker">Swimming pool</span><h2>Infinity edge <em>above the sea</em></h2><button class="btn solid" data-pano="78E3818B_76BA_5D7E_41BC_2693B8DAA801" type="button" style="margin-top:20px">Pool in 360° <span class="ar">↗</span></button></div>
+        <div class="fly-cap" data-f="20"><span class="no"><b>01</b> / 06</span><span class="kicker">Aerial</span><h2>A tower above <em>Seven Bungalows</em></h2><button class="btn solid" data-pano="41269EB3_6DD8_97DF_4164_87DE8497C7BA" type="button" style="margin-top:20px">Aerial 360° <span class="ar">↗</span></button></div>
+    <div class="fly-cap" data-f="105"><span class="no"><b>02</b> / 06</span><span class="kicker">Shopping</span><h2>Jewellery showrooms <em>at street level</em></h2><button class="btn solid" data-pano="67B85383_7383_3053_41D9_A7B27B0A93B7" type="button" style="margin-top:20px">Showroom in 360° <span class="ar">↗</span></button></div>
+    <div class="fly-cap" data-f="152"><span class="no"><b>03</b> / 06</span><span class="kicker">Lobby</span><h2>Marble and bronze <em>welcome</em></h2><button class="btn solid" data-pano="07D516CE_0827_E116_4184_3E554800152F" type="button" style="margin-top:20px">Lobby in 360° <span class="ar">↗</span></button></div>
+    <div class="fly-cap" data-f="212"><span class="no"><b>04</b> / 06</span><span class="kicker">Lift lobby</span><h2>Your private <em>way up</em></h2><button class="btn solid" data-pano="07D516CE_0827_E116_4184_3E554800152F" type="button" style="margin-top:20px">Lobby in 360° <span class="ar">↗</span></button></div>
+    <div class="fly-cap" data-f="254"><span class="no"><b>05</b> / 06</span><span class="kicker">Fitness centre</span><h2>Train <em>with a view</em></h2><button class="btn solid" data-pano="DFEA5D41_8139_B36C_41C9_792FC36249D3" type="button" style="margin-top:20px">Fitness centre in 360° <span class="ar">↗</span></button></div>
+    <div class="fly-cap" data-f="346"><span class="no"><b>06</b> / 06</span><span class="kicker">Swimming pool</span><h2>Infinity edge <em>above the sea</em></h2><button class="btn solid" data-pano="78E3818B_76BA_5D7E_41BC_2693B8DAA801" type="button" style="margin-top:20px">Pool in 360° <span class="ar">↗</span></button></div>
     <div class="fly-load" id="flyLoad">Loading flight 0%</div>
     <div class="fly-bar"><i id="flyBar"></i></div>
   </div>
@@ -888,7 +888,7 @@ window.pageMotion();
 // ---------- scroll-scrubbed fly-through (frame sequence drawn to canvas) ----------
 (function fly(){
   // frames are packed 4 per sheet, interleaved: sheet j holds frames j, j+M, j+2M, j+3M
-  const N = 301, K = 4, M = Math.ceil(N / K), src = j => `flys/s_${String(j).padStart(2, '0')}.webp`;
+  const N = 351, K = 4, M = Math.ceil(N / K), src = j => `flys/s_${String(j).padStart(2, '0')}.webp`;
   const sec = document.getElementById('flight'), cv = document.getElementById('flyCv'), cx = cv.getContext('2d');
   const frames = new Array(N); let loaded = 0, target = 0, cur = 0, drawn = -1;
   const caps = [...sec.querySelectorAll('.fly-cap[data-f]')];
