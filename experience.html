@@ -1575,36 +1575,56 @@ function addLive(mesh, p, id){
     mesh.userData.videos = (mesh.userData.videos || []).concat(v);
   }
 }
-const xrSharp = {value:0};
-function makeSphere(p){
-  let g;
-  if (p.partial) {
-    const cp = p.cpitch || 0;
-    g = new THREE.SphereGeometry(R, 96, 48, Math.PI / 2, Math.PI, THREE.MathUtils.degToRad(90 - (cp + 45)), Math.PI / 2);
-  } else g = new THREE.SphereGeometry(R, 160, 100);   // finer mesh: straight lines stay straight, also near the top and bottom
-  g.scale(-1, 1, 1);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({transparent:true, opacity:0, depthWrite:false}));
-  m.rotation.y = -Math.PI / 2;
-  m.material.onBeforeCompile = sh => {                    // VR only (xrSharp = 0 on screen): a light unsharp mask
-    sh.uniforms.xrSharp = xrSharp;
-    sh.fragmentShader = 'uniform float xrSharp;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+const xrSharp = {value:0}, xrDir = {value:0};
+// The panorama material. In VR (xrDir = 1) every pixel looks its image up from its own direction from the eyes, so the photo
+// stays perfectly straight even when the surface it is shown on is shaped like a room (see roomDist). Also a light unsharp
+// mask in VR (xrSharp). On screen it is the plain image.
+function panoMat(pa, vh){
+  const U = {pa:{value:new THREE.Vector4(...pa)}, vh:{value:new THREE.Vector2(...vh)}};
+  const mat = new THREE.MeshBasicMaterial({transparent:true, opacity:0, depthWrite:false});
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, {xrSharp, xrDir, pa:U.pa, vh:U.vh});
+    sh.vertexShader = 'varying vec3 vDirL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vDirL = position;');
+    sh.fragmentShader = 'uniform float xrSharp; uniform float xrDir; uniform vec4 pa; uniform vec2 vh; varying vec3 vDirL;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
       #ifdef USE_MAP
-        vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+        vec2 puv = vMapUv;
+        if (xrDir > 0.5) {
+          vec3 d = normalize(vDirL); float ph = atan(d.z, d.x); if (ph < pa.x - 0.0001) ph += 6.2831853;
+          puv = vec2((ph - pa.x) / pa.y, (1.0 - (acos(clamp(d.y, -1.0, 1.0)) - pa.z) / pa.w) * vh.x + vh.y);
+        }
+        vec4 sampledDiffuseColor = texture2D(map, puv);
         if (xrSharp > 0.0) {
           vec2 ts = 1.0 / vec2(textureSize(map, 0));
-          vec4 nb = texture2D(map, vMapUv + vec2(ts.x, 0.0)) + texture2D(map, vMapUv - vec2(ts.x, 0.0)) + texture2D(map, vMapUv + vec2(0.0, ts.y)) + texture2D(map, vMapUv - vec2(0.0, ts.y));
+          vec4 nb = texture2D(map, puv + vec2(ts.x, 0.0)) + texture2D(map, puv - vec2(ts.x, 0.0)) + texture2D(map, puv + vec2(0.0, ts.y)) + texture2D(map, puv - vec2(0.0, ts.y));
           sampledDiffuseColor.rgb = clamp(sampledDiffuseColor.rgb + (sampledDiffuseColor.rgb - nb.rgb * 0.25) * xrSharp, 0.0, 1.0);
         }
         diffuseColor *= sampledDiffuseColor;
       #endif`);
   };
+  return mat;
+}
+function makeSphere(p){
+  let g, pa = [0, Math.PI * 2, 0, Math.PI];                 // phi start / length, theta start / length (full sphere)
+  if (p.partial) {
+    const cp = p.cpitch || 0;
+    pa = [Math.PI / 2, Math.PI, THREE.MathUtils.degToRad(90 - (cp + 45)), Math.PI / 2];
+    g = new THREE.SphereGeometry(R, 96, 48, ...pa);
+  } else g = new THREE.SphereGeometry(R, 160, 100);   // finer mesh: straight lines stay straight, also near the top and bottom
+  g.scale(-1, 1, 1);
+  const st = p.stereo && !p.partial;
+  const m = new THREE.Mesh(g, panoMat(pa, st ? [.5, .5] : [1, 0]));
+  m.rotation.y = -Math.PI / 2;
   // stereo: true = one over-under image, top half for the left eye, bottom half for the right eye. In VR each eye sees only
   // its half (three.js draws layer 1 to the left eye, layer 2 to the right); on screen the left-eye half is shown.
-  if (p.stereo && !p.partial) {
+  if (st) {
     const half = (geo, top) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * .5 + (top ? .5 : 0)); uv.needsUpdate = true; return geo; };
     const gR = half(g.clone(), false); half(g, true);
     m.layers.set(1);
-    const right = new THREE.Mesh(gR, m.material); right.layers.set(2); m.add(right);   // shares the material: fades and image swaps stay in step
+    const right = new THREE.Mesh(gR, panoMat(pa, [.5, 0])); right.layers.set(2); m.add(right);
+    right.onBeforeRender = () => {                         // follow the left eye's image and fade
+      const a = m.material, b = right.material; b.opacity = a.opacity;
+      if (b.map !== a.map || b.transparent !== a.transparent) { b.map = a.map; b.transparent = a.transparent; b.depthWrite = a.depthWrite; b.needsUpdate = true; }
+    };
   }
   return m;
 }
@@ -1685,7 +1705,8 @@ function xrInfo(it, sp){
   const same = xrPanel && xrPanel.userData.from === sp; closeXrInfo(); if (same) return;
   const p = panelSprite(it.title, it.lines);
   const v = sp.position.clone().normalize(), side = new THREE.Vector3(0, 1, 0).cross(v).normalize();
-  p.position.copy(v).multiplyScalar(8.2).addScaledVector(side, -(p.scale.x / 2 + .5));   // beside the (i), a little closer than the markers
+  const k = Math.min(1, .7 * roomDist(v) / (8.2 * XR_R * .8 / 10)); p.scale.multiplyScalar(k);   // inside the room's walls
+  p.position.copy(v).multiplyScalar(8.2 * k).addScaledVector(side, -(p.scale.x / 2 + .5 * k));   // beside the (i), a little closer than the markers
   p.material.depthTest = true; p.userData.from = sp; p.userData.act = closeXrInfo; xrPanel = p; hotGroup.add(p);
 }
 function imageSprite(src, w, h){
@@ -1770,7 +1791,7 @@ function fadeIn(mesh, ms = 450){
     const k = Math.min(1, (performance.now() - start) / ms);
     mesh.material.opacity = k;
     if (k < 1) onFrame(step);
-    else { mesh.material.transparent = false; mesh.material.depthWrite = true; mesh.material.needsUpdate = true; if (old) { panoGroup.remove(old); (old.userData.videos || []).forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.geometry.dispose(); old.children.forEach(c => c.geometry && c.geometry.dispose()); old.material.dispose(); } }
+    else { mesh.material.transparent = false; mesh.material.depthWrite = true; mesh.material.needsUpdate = true; if (old) { panoGroup.remove(old); (old.userData.videos || []).forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.geometry.dispose(); old.children.forEach(c => { c.geometry && c.geometry.dispose(); if (c.material && c.material !== old.material && c.material.dispose) c.material.dispose(); }); old.material.dispose(); } }
   })();
 }
 
@@ -1931,33 +1952,38 @@ function gyroQuat(){
 // The sphere stays centred on your eyes every frame, so it is the same in every direction.
 const XR_R = 150;
 // Your real eye height above your real floor (from the headset's local-floor space; never added on top of it).
-// The lower half of the panorama is laid onto a flat floor that far below your eyes (same idea as three.js GroundedSkybox),
-// so the floor in the photo sits on your real floor and furniture and doors read at true size, in every direction.
 let eyeH = null, xrFloorRef = true, xrFrames = 0;
-// Off: laying the lower half of the photo onto a flat floor bent straight lines (door frames, wall edges) where the
-// sphere turns into the floor, so the image looked wavy. A pure sphere keeps every line straight.
-const GROUND = false;
-function surfDist(dy){
-  if (!GROUND || !eyeH || dy >= -1e-4) return XR_R;
-  const Ry = XR_R * dy, y1 = -1.5 * eyeH;
-  return Ry < y1 ? eyeH / -dy : XR_R * (1 - Ry * Ry / (3 * y1 * y1));
+// ---- room-shaped screen (apartments, in VR) ----
+// A 360 photo has no depth. Shown on a ball, both eyes see every wall at one distance, so a wardrobe right beside you looks
+// as far away as the far wall, and giant. In the apartments the photo is instead shown on a simple room shape around you:
+// the floor on your real floor, a ceiling above, walls about 2.6 m away. Each pixel keeps its own direction (panoMat), so the
+// picture is not bent at all; only the depth the two eyes feel becomes that of a normal room.
+const ROOM = {wall:2.6, ceil:2.9};                            // metres: wall distance, ceiling height
+// on trial: only rooms marked "room": true in data.json (Master Bedroom 4 for now)
+const roomOn = id => !!(xrOn() && eyeH && P[id] && !P[id].partial && !P[id].fx && P[id].room === true);
+function roomDist(v){                                          // distance (m) from the eyes to the room surface along unit direction v
+  if (!roomOn(current)) return XR_R;
+  const hz = Math.hypot(v.x, v.z), tw = hz > 1e-6 ? ROOM.wall / hz : Infinity;
+  const tf = v.y < -1e-6 ? eyeH / -v.y : Infinity, tc = v.y > 1e-6 ? Math.max(.6, ROOM.ceil - eyeH) / v.y : Infinity;
+  return Math.min(tw, tf, tc, XR_R);
 }
-function groundGeo(g, h){
-  const want = h || 0; if (g.userData.gH === want) return; g.userData.gH = want;
+const _rv = new THREE.Vector3();
+function roomGeo(g, on){
+  const key = on ? eyeH + ':' + ROOM.wall : ''; if (g.userData.rk === key) return; g.userData.rk = key;
   const pos = g.attributes.position; if (!g.userData.p0) g.userData.p0 = pos.array.slice();
   const a = pos.array, p0 = g.userData.p0;
-  if (!want) a.set(p0);
+  if (!on) a.set(p0);
   else {
-    const hl = want * R / XR_R, y1 = -1.5 * hl;               // in the sphere's own units (radius R)
+    const kp = XR_R / R;
     for (let i = 0; i < a.length; i += 3) {
-      const x = p0[i], y = p0[i + 1], z = p0[i + 2];
-      const f = y >= 0 ? 1 : y < y1 ? -hl / y : 1 - y * y / (3 * y1 * y1);
-      a[i] = x * f; a[i + 1] = y * f; a[i + 2] = z * f;
+      _rv.set(p0[i], p0[i + 1], p0[i + 2]); const r0 = _rv.length(); if (r0 < 1e-6) continue; _rv.divideScalar(r0);
+      const t = roomDist(_rv) / kp * (r0 / R);                // live-video patches keep their small offset in front
+      a[i] = _rv.x * t; a[i + 1] = _rv.y * t; a[i + 2] = _rv.z * t;
     }
   }
   pos.needsUpdate = true; g.computeBoundingSphere();
 }
-function groundAll(on){ panoGroup.traverse(o => { if (o.isMesh && o.geometry && /Sphere/.test(o.geometry.type)) groundGeo(o.geometry, on ? eyeH : 0); }); }
+function roomAll(off){ const on = !off && roomOn(current); panoGroup.traverse(o => { if (o.isMesh && o.geometry && o.geometry.attributes.position) roomGeo(o.geometry, on); }); }
 // In VR markers are drawn much smaller than on screen (rings ~62% smaller, names and (i) ~50-60% smaller)
 const XR_K = {ring:.38, label:.5, info:.4, tag:.5};
 function xrFit(){
@@ -1969,7 +1995,7 @@ function xrFit(){
     if (o.material) o.material.depthTest = on;          // VR: your hands draw in front of markers, as in real life
     if (u.img) {
       const f = on ? XR_R * .96 / (20 * kh) : 1; o.position.copy(u.p0).multiplyScalar(f); o.scale.copy(u.s0).multiplyScalar(f);
-      if (on) { v.copy(o.position).normalize(); const g = Math.min(1, .92 * surfDist(v.y) / (o.position.length() * kh)); o.position.multiplyScalar(g); o.scale.multiplyScalar(g); }
+      if (on) { v.copy(o.position).normalize(); const g = Math.min(1, .92 * roomDist(v) / (o.position.length() * kh)); o.position.multiplyScalar(g); o.scale.multiplyScalar(g); }
       continue;
     }
     if (!u.base || u.from) continue;                      // the VR info panel sizes itself
@@ -1977,7 +2003,7 @@ function xrFit(){
     const k = !on ? 1 : u.go ? XR_K.ring : u.isLabel ? XR_K.label : u.act ? XR_K.info : XR_K.tag;
     const p = on && u.isLabel && u.pXR ? u.pXR : (u.isLabel && u.p0 ? u.p0 : u.q0);
     // markers that point down at the floor come closer so they stay above it; their size shrinks with them, so they look the same
-    let f = 1; if (on) { v.copy(p).normalize(); f = Math.min(1, .85 * surfDist(v.y) / (p.length() * kh)); }
+    let f = 1; if (on) { v.copy(p).normalize(); f = Math.min(1, .85 * roomDist(v) / (p.length() * kh)); }   // markers stay in front of the walls
     o.position.copy(p).multiplyScalar(f); u.base = u.b0.clone().multiplyScalar(k * f); o.scale.copy(u.base);
   }
 }
@@ -2004,8 +2030,8 @@ function setupXR(){
         await renderer.xr.setSession(s);
         // ask the Quest for a steady 90 Hz (falls back to 72 Hz), the panorama is light enough to hold it
         try { const fr = s.supportedFrameRates ? [...s.supportedFrameRates] : []; const want = fr.includes(90) ? 90 : fr.includes(72) ? 72 : 0; if (want && s.updateTargetFrameRate) s.updateTargetFrameRate(want).catch(() => {}); } catch {}
-        s.addEventListener('end', () => { xrSharp.value = 0; setFade(0); xrWalkOff.set(0, 0, 0); if (hcard) hcard.visible = false; cardFor = null; dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; groundAll(false); closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
-        xrSharp.value = .55; hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
+        s.addEventListener('end', () => { xrSharp.value = 0; xrDir.value = 0; roomAll(true); setFade(0); xrWalkOff.set(0, 0, 0); if (hcard) hcard.visible = false; cardFor = null; dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
+        xrSharp.value = .55; xrDir.value = 1; hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
       } catch (err) { noVR(); }
     };
   }).catch(() => {});
@@ -2128,9 +2154,11 @@ async function xrWalk(id, arrive, fwd){
   let tex = null; try { tex = await Promise.race([loadTex(bigUrl(id)), new Promise((_, r) => setTimeout(r, 1800))]); } catch {}
   if (!tex) try { tex = await Promise.race([loadTex(lo(id)), new Promise((_, r) => setTimeout(r, 1500))]); } catch {}
   hotGroup.visible = false;
-  await tween(520, e => { xrWalkOff.copy(fwd).multiplyScalar(-XR_R * .24 * e); setFade(.88 * e); });       // step forward through the doorway
+  const d0 = roomOn(current) ? 1 : XR_R * .24;                 // in an apartment you take one real step
+  await tween(520, e => { xrWalkOff.copy(fwd).multiplyScalar(-d0 * e); setFade(.88 * e); });       // step forward through the doorway
   go(id, {arrive, tex, walkIn:true});
-  await tween(650, e => { xrWalkOff.copy(fwd).multiplyScalar(XR_R * .2 * (1 - e)); setFade(.88 * (1 - e)); });  // arrive, slowing to a stop
+  const d1 = roomOn(id) ? .8 : XR_R * .2;
+  await tween(650, e => { xrWalkOff.copy(fwd).multiplyScalar(d1 * (1 - e)); setFade(.88 * (1 - e)); });  // arrive, slowing to a stop
   xrWalkOff.set(0, 0, 0); setFade(0); hotGroup.visible = true; walking = false;
 }
 
@@ -2364,7 +2392,7 @@ function loop(){
     if (eyeH === null && ++xrFrames > 20) {               // wait for a steady head pose, then read the real eye height
       headFlat(); eyeH = xrFloorRef && _hp.y > .8 && _hp.y < 2.2 ? _hp.y : 1.6; xrFit();
     }
-    if (GROUND && eyeH) groundAll(true);
+    if (eyeH) roomAll();                                  // shapes each room as it loads (no work once done)
     xrCentre(); placeDock(); updateHands();
     let inputs = 0;
     for (const c of ctrls) {
