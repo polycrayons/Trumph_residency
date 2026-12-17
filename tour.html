@@ -1385,12 +1385,17 @@ function setupInput(){
 let inertia = null, vLon = null, vLat = null;
 function setFov(f, now){ fov = THREE.MathUtils.clamp(f, 30, current && P[current].partial ? 80 : 95); if (now) { camera.fov = fov; camera.updateProjectionMatrix(); } }
 function ndc(e){ const r = renderer.domElement.getBoundingClientRect(); return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); }
-function pick(){ return raycaster.intersectObjects([...hotGroup.children, ...(dock && renderer.xr.isPresenting ? dock.children : [])], false).find(h => h.object.userData.go || h.object.userData.act); }
+function pick(){
+  const xr = renderer.xr.isPresenting;
+  const h = raycaster.intersectObjects([...hotGroup.children, ...(dock && xr ? dock.children : []), ...(xr && vrMenu && vrMenu.visible ? [vrMenu] : [])], false).find(h => h.object.userData.go || h.object.userData.act);
+  if (h && h.object.userData.menu) h.object.userData.uv = h.uv;
+  return h;
+}
 let hovered = null;
 function setHover(o){
   if (hovered === o) return;
   if (hovered) { hovered.scale.copy(hovered.userData.base); if (hovered.userData.label && (!TOUCH || xrOn())) hovered.userData.label.visible = false; }
-  hovered = o; if (o) { o.scale.copy(o.userData.base).multiplyScalar(1.15); if (o.userData.label) o.userData.label.visible = true; }
+  hovered = o; if (o) { o.scale.copy(o.userData.base).multiplyScalar(o.userData.noGrow ? 1 : 1.15); if (o.userData.label) o.userData.label.visible = true; }
   renderer.domElement.style.cursor = o ? 'pointer' : '';
 }
 const FLOOR = -1.6;
@@ -1489,22 +1494,53 @@ function gyroQuat(){
 // ---- WebXR ----
 // In VR the panorama is shown at a natural room distance (XR_R metres) instead of 50 m, so walls, furniture and people
 // read at true scale; the gold rings sit just in front of the walls, and image overlays stay locked to the panorama.
-const XR_R = 4;   // room-sized sphere; it is kept centred on your eyes every frame, so scale is the same in every direction
+const XR_R = 4.5;   // room-sized: walls about 4.5 m away; the sphere stays centred on your eyes every frame
+// Your real eye height above your real floor (from the headset's local-floor space; never added on top of it).
+// The lower half of the panorama is laid onto a flat floor that far below your eyes (same idea as three.js GroundedSkybox),
+// so the floor in the photo sits on your real floor and furniture and doors read at true size, in every direction.
+let eyeH = null, xrFloorRef = true, xrFrames = 0;
+function surfDist(dy){
+  if (!eyeH || dy >= -1e-4) return XR_R;
+  const Ry = XR_R * dy, y1 = -1.5 * eyeH;
+  return Ry < y1 ? eyeH / -dy : XR_R * (1 - Ry * Ry / (3 * y1 * y1));
+}
+function groundGeo(g, h){
+  const want = h || 0; if (g.userData.gH === want) return; g.userData.gH = want;
+  const pos = g.attributes.position; if (!g.userData.p0) g.userData.p0 = pos.array.slice();
+  const a = pos.array, p0 = g.userData.p0;
+  if (!want) a.set(p0);
+  else {
+    const hl = want * R / XR_R, y1 = -1.5 * hl;               // in the sphere's own units (radius R)
+    for (let i = 0; i < a.length; i += 3) {
+      const x = p0[i], y = p0[i + 1], z = p0[i + 2];
+      const f = y >= 0 ? 1 : y < y1 ? -hl / y : 1 - y * y / (3 * y1 * y1);
+      a[i] = x * f; a[i + 1] = y * f; a[i + 2] = z * f;
+    }
+  }
+  pos.needsUpdate = true; g.computeBoundingSphere();
+}
+function groundAll(on){ panoGroup.traverse(o => { if (o.isMesh && o.geometry && /Sphere/.test(o.geometry.type)) groundGeo(o.geometry, on ? eyeH : 0); }); }
 // In VR markers are drawn much smaller than on screen (rings ~62% smaller, names and (i) ~50-60% smaller)
 const XR_K = {ring:.38, label:.5, info:.4, tag:.5};
 function xrFit(){
-  const on = xrOn(), kp = on ? XR_R / R : 1, kh = on ? XR_R * .8 / 10 : 1;
+  const on = xrOn(), kp = on ? XR_R / R : 1, kh = on ? XR_R * .8 / 10 : 1, v = new THREE.Vector3();
   panoGroup.scale.setScalar(kp); hotGroup.scale.setScalar(kh);
   if (!on) { panoGroup.position.set(0, 0, 0); hotGroup.position.set(0, 0, 0); }
   for (const o of hotGroup.children) {
     const u = o.userData;
-    if (u.img) { const f = on ? XR_R * .96 / (20 * kh) : 1; o.position.copy(u.p0).multiplyScalar(f); o.scale.copy(u.s0).multiplyScalar(f); continue; }
     if (o.material) o.material.depthTest = on;          // VR: your hands draw in front of markers, as in real life
+    if (u.img) {
+      const f = on ? XR_R * .96 / (20 * kh) : 1; o.position.copy(u.p0).multiplyScalar(f); o.scale.copy(u.s0).multiplyScalar(f);
+      if (on) { v.copy(o.position).normalize(); const g = Math.min(1, .92 * surfDist(v.y) / (o.position.length() * kh)); o.position.multiplyScalar(g); o.scale.multiplyScalar(g); }
+      continue;
+    }
     if (!u.base || u.from) continue;                      // the VR info panel sizes itself
-    if (!u.b0) u.b0 = u.base.clone();
+    if (!u.b0) { u.b0 = u.base.clone(); u.q0 = o.position.clone(); }
     const k = !on ? 1 : u.go ? XR_K.ring : u.isLabel ? XR_K.label : u.act ? XR_K.info : XR_K.tag;
-    u.base = u.b0.clone().multiplyScalar(k); o.scale.copy(u.base);
-    if (u.isLabel && u.pXR) o.position.copy(on ? u.pXR : u.p0);
+    const p = on && u.isLabel && u.pXR ? u.pXR : (u.isLabel && u.p0 ? u.p0 : u.q0);
+    // markers that point down at the floor come closer so they stay above it; their size shrinks with them, so they look the same
+    let f = 1; if (on) { v.copy(p).normalize(); f = Math.min(1, .85 * surfDist(v.y) / (p.length() * kh)); }
+    o.position.copy(p).multiplyScalar(f); u.base = u.b0.clone().multiplyScalar(k * f); o.scale.copy(u.base);
   }
 }
 // The panorama was photographed from one point, so in VR it must stay centred on your eyes. When it stayed fixed, turning
@@ -1521,9 +1557,11 @@ function setupXR(){
       try {
         const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor', 'hand-tracking']});
         let floor = true; try { await s.requestReferenceSpace('local-floor'); } catch { floor = false; }
-        renderer.xr.setReferenceSpaceType(floor ? 'local-floor' : 'local');
+        renderer.xr.setReferenceSpaceType(floor ? 'local-floor' : 'local'); xrFloorRef = floor;
+        rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); camera.position.set(0, 0, 0);   // nothing is added on top of the headset's own tracking
+        eyeH = null; xrFrames = 0;
         await renderer.xr.setSession(s);
-        s.addEventListener('end', () => { dock && (dock.visible = false); dockPlaced = false; closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
+        s.addEventListener('end', () => { dock && (dock.visible = false); dockPlaced = false; closeVrMenu(); eyeH = null; groundAll(false); closeXrInfo(); setHover(null); if (reticle) reticle.visible = false; gazeT = gazeO = null; xrFit(); syncLabels(); resize(); });
         hideInfo(); setHover(null); xrFit(); syncLabels(); buildDock(); dock.visible = true; dockPlaced = false;   // placed on the first VR frame, when the head pose is known
       } catch (err) { noVR(); }
     };
@@ -1542,22 +1580,48 @@ function setupXR(){
     scene.add(c); ctrls.push(c);
   }
   // 3D hands (bare-hand tracking, every finger) and Quest controller models (when you hold controllers).
-  // Loaded only on a VR headset, so the normal page never waits for them.
+  // Each hand lives in the scene (never on the head or camera), one model per hand. Loaded only on a VR headset.
   Promise.all([import('./lib/jsm/webxr/XRHandModelFactory.js'), import('./lib/jsm/webxr/XRControllerModelFactory.js'), import('./lib/jsm/webxr/XRHandPrimitiveModel.js')])
     .then(([{XRHandModelFactory}, {XRControllerModelFactory}, {XRHandPrimitiveModel}]) => {
+      HandPrim = XRHandPrimitiveModel;
       const hf = new XRHandModelFactory(), cf = new XRControllerModelFactory();
       for (let i = 0; i < 2; i++) {
         const grip = renderer.xr.getControllerGrip(i); grip.add(cf.createControllerModel(grip)); scene.add(grip);
         const hand = renderer.xr.getHand(i), model = hf.createHandModel(hand, 'mesh'); hand.add(model); scene.add(hand);
-        // if the realistic hand model can't be downloaded, fall back to simple joint spheres so a hand is still shown
-        hand.addEventListener('connected', e => setTimeout(() => {
-          if (!model.children.length && e.data.hand) model.motionController = new XRHandPrimitiveModel(model, hand, null, e.data.handedness, {primitive:'sphere'});
-        }, 5000));
+        xrHands.push({hand, model});
       }
     }).catch(err => console.warn('VR hands', err));
   // in-VR dock: just a small Exit VR at the bottom edge of the view
   dock = new THREE.Group(); dock.visible = false; scene.add(dock);
   buildDock();
+}
+let HandPrim = null; const xrHands = [];
+// warm medium skin tone, soft and slightly velvety; the hand's size comes from your tracked joints, so it is always 1:1
+const SKIN = new THREE.MeshPhysicalMaterial({color:0xb67f5c, roughness:.58, metalness:0, sheen:.35, sheenRoughness:.6, sheenColor:new THREE.Color(0xffd2b8), clearcoat:.04});
+const CUFF = new THREE.MeshStandardMaterial({color:0x14232a, roughness:.92}), TRIM = new THREE.MeshStandardMaterial({color:0xd6b46f, roughness:.35, metalness:.6});
+// a short forearm with a sleeve cuff, attached at the tracked wrist (WebXR joints point -Z to the fingers, so the arm runs +Z)
+function makeForearm(){
+  const g = new THREE.Group();
+  const arm = new THREE.CylinderGeometry(.034, .026, .2, 32, 1, true); arm.rotateX(Math.PI / 2); arm.translate(0, 0, .095);
+  const cuff = new THREE.CylinderGeometry(.041, .037, .075, 32, 1, false); cuff.rotateX(Math.PI / 2); cuff.translate(0, 0, .165);
+  const trim = new THREE.TorusGeometry(.0375, .0022, 8, 40); trim.translate(0, 0, .128);
+  for (const [geo, mat] of [[arm, SKIN], [cuff, CUFF], [trim, TRIM]]) { const m = new THREE.Mesh(geo, mat); m.scale.set(1.18, .8, 1); g.add(m); }
+  return g;
+}
+function updateHands(){
+  for (const {hand, model} of xrHands) {
+    const w = hand.joints && hand.joints['wrist'];
+    model.visible = !!(w && w.visible);                       // a hand that loses tracking disappears instead of freezing in front of you
+    const mc = model.motionController;
+    if (mc && mc.failed && HandPrim && model.xrInputSource) {  // the realistic model could not be downloaded: simple joint spheres instead
+      model.clear(); model.motionController = new HandPrim(model, hand, null, model.xrInputSource.handedness, {primitive:'sphere'});
+    }
+    const sk = model.getObjectByProperty('type', 'SkinnedMesh');
+    if (sk && !sk.userData.styled) {
+      sk.userData.styled = true; sk.material = SKIN;
+      const wb = model.getObjectByName('wrist'); if (wb) wb.add(makeForearm());
+    }
+  }
 }
 const LASER_IDLE = 0xf3dc9f, LASER_HIT = 0x7dffb0;
 function makeLaser(){
@@ -1592,11 +1656,59 @@ function xrGaze(now){
   return o;
 }
 function buildDock(){
-  if (!dock || dock.children.length) return;           // built once: no Previous / Next in VR, only a small Exit
-  const ex = labelSprite('Exit VR', 'tag'); ex.material.opacity = .8;
-  ex.scale.multiplyScalar(.16); ex.userData.base = ex.scale.clone(); ex.renderOrder = 30; ex.material.depthTest = true;
-  ex.userData.act = () => renderer.xr.getSession()?.end(); dock.add(ex);
+  if (!dock || dock.children.length) return;           // built once: a small Menu and a small Exit, side by side
+  const mk = (t, act) => { const b = labelSprite(t, 'tag'); b.material.opacity = .8; b.material.depthTest = true;
+    b.scale.multiplyScalar(.16); b.userData.base = b.scale.clone(); b.renderOrder = 30; b.userData.act = act; dock.add(b); return b; };
+  const m = mk('☰ Menu', toggleVrMenu), ex = mk('Exit VR', () => renderer.xr.getSession()?.end());
+  m.position.x = -(m.scale.x / 2 + .02); ex.position.x = ex.scale.x / 2 + .02;
 }
+// ---- VR menu: every room and amenity on one panel; point with a hand or controller and pinch / press to jump there ----
+const VM = {W:900, H:1100, rowH:66, perPage:11, top:264};
+const VM_SHORT = {high:'Floors 18–28', low:'Floors 9–16', views:'Views', amen:'Amenities', comm:'Retail', loc:'Neighbourhood'};
+let vrMenu = null, vmTab = null, vmPage = 0, vmHot = null, vmRegions = [];
+function vmDraw(){
+  const c = vrMenu.userData.canvas, x = c.getContext('2d'), {W, H} = VM; vmRegions = [];
+  x.clearRect(0, 0, W, H);
+  x.fillStyle = 'rgba(10,20,21,.94)'; roundRect(x, 4, 4, W - 8, H - 8, 28); x.fill(); x.lineWidth = 3; x.strokeStyle = 'rgba(214,180,111,.7)'; x.stroke();
+  const fit = (t, max) => { if (x.measureText(t).width <= max) return t; while (t.length > 2 && x.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+  const btn = (key, rx, ry, rw, rh, label, o, act) => {
+    vmRegions.push({key, x:rx, y:ry, w:rw, h:rh, act});
+    x.fillStyle = o.on ? '#d6b46f' : vmHot === key ? 'rgba(214,180,111,.3)' : 'rgba(255,255,255,.06)'; roundRect(x, rx, ry, rw, rh, 14); x.fill();
+    x.fillStyle = o.on ? '#0d1f21' : '#f5efe0'; x.font = o.font || '500 30px Jost, Arial, sans-serif'; x.textBaseline = 'middle';
+    x.textAlign = o.left ? 'left' : 'center'; x.fillText(fit(label, rw - 48), o.left ? rx + 24 : rx + rw / 2, ry + rh / 2 + 1);
+  };
+  x.fillStyle = '#f3dc9f'; x.font = 'italic 500 42px Georgia, serif'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText('Rooms & Amenities', 40, 56);
+  btn('close', W - 104, 20, 80, 72, '×', {font:'400 48px Jost, Arial, sans-serif'}, closeVrMenu);
+  GROUPS.forEach((g, i) => btn('t' + g[0], 30 + (i % 3) * 290, 104 + Math.floor(i / 3) * 74, 280, 64, VM_SHORT[g[0]] || g[1], {on:g[0] === vmTab}, () => { vmTab = g[0]; vmPage = 0; vmHot = null; vmDraw(); }));
+  const g = GROUPS.find(g => g[0] === vmTab) || GROUPS[0], ids = g[2], pages = Math.max(1, Math.ceil(ids.length / VM.perPage));
+  vmPage = Math.min(vmPage, pages - 1);
+  ids.slice(vmPage * VM.perPage, (vmPage + 1) * VM.perPage).forEach((id, j) =>
+    btn('r' + id, 30, VM.top + j * VM.rowH, W - 60, VM.rowH - 8, P[id].label, {on:id === current, left:true}, () => { closeVrMenu(); if (id !== current) go(id); }));
+  if (pages > 1) {
+    btn('pp', 30, H - 96, 200, 64, '‹ Back', {}, () => { vmPage = (vmPage - 1 + pages) % pages; vmDraw(); });
+    btn('pn', W - 230, H - 96, 200, 64, 'More ›', {}, () => { vmPage = (vmPage + 1) % pages; vmDraw(); });
+    x.fillStyle = 'rgba(245,239,224,.6)'; x.font = '400 26px Jost, Arial, sans-serif'; x.textAlign = 'center'; x.fillText(`${vmPage + 1} / ${pages}`, W / 2, H - 64);
+  }
+  vrMenu.material.map.needsUpdate = true;
+}
+const vmAt = uv => { if (!uv) return null; const px = uv.x * VM.W, py = (1 - uv.y) * VM.H; return vmRegions.find(r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) || null; };
+function vmHover(uv){ const r = vmAt(uv), k = r ? r.key : null; if (k !== vmHot) { vmHot = k; vmDraw(); } }
+function openVrMenu(){
+  if (!vrMenu) {
+    const c = document.createElement('canvas'); c.width = VM.W; c.height = VM.H;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    vrMenu = new THREE.Mesh(new THREE.PlaneGeometry(.5, .5 * VM.H / VM.W), new THREE.MeshBasicMaterial({map:t, transparent:true, toneMapped:false}));
+    vrMenu.renderOrder = 25; vrMenu.visible = false; scene.add(vrMenu);
+    Object.assign(vrMenu.userData, {canvas:c, menu:true, noGrow:true, base:new THREE.Vector3(1, 1, 1), act:() => { const r = vmAt(vrMenu.userData.uv); if (r) r.act(); }});
+  }
+  const g = groupOf(current) || GROUPS[0]; vmTab = g[0]; vmPage = Math.max(0, Math.floor(g[2].indexOf(current) / VM.perPage)); vmHot = null; vmDraw();
+  // on your left, about an arm's length away, a little below eye level, turned to face you; it stays there until closed
+  headFlat(); const yaw = Math.atan2(_hd.x, _hd.z) + THREE.MathUtils.degToRad(32);
+  vrMenu.position.set(_hp.x + Math.sin(yaw) * .95, _hp.y - .12, _hp.z + Math.cos(yaw) * .95); vrMenu.lookAt(_hp);
+  vrMenu.visible = true;
+}
+function closeVrMenu(){ if (vrMenu) { vrMenu.visible = false; vmHot = null; } }
+function toggleVrMenu(){ vrMenu && vrMenu.visible ? closeVrMenu() : openVrMenu(); }
 let dockPlaced = false, dockYaw = 0;
 const _hd = new THREE.Vector3(), _hp = new THREE.Vector3();
 function headFlat(){ const xc = renderer.xr.getCamera(); xc.getWorldDirection(_hd); _hd.y = 0; if (_hd.lengthSq() < 1e-6) _hd.set(0, 0, -1); _hd.normalize(); _hp.setFromMatrixPosition(xc.matrixWorld); }
@@ -1609,6 +1721,7 @@ function placeDock(){
   if (!dockPlaced) dockYaw = want; else dockYaw += (((want - dockYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * .08;
   const a = THREE.MathUtils.degToRad(32), d = 1.2;
   dock.position.set(_hp.x + Math.sin(dockYaw) * Math.cos(a) * d, _hp.y - Math.sin(a) * d, _hp.z + Math.cos(dockYaw) * Math.cos(a) * d);
+  dock.rotation.y = dockYaw + Math.PI;                   // Menu stays on the left of Exit whichever way you face
   dockPlaced = true;
 }
 function step(k){
@@ -1626,7 +1739,11 @@ function loop(){
   fxTime.value = now / 1000;
   if (renderer.xr.isPresenting) {
     let hov = null;
-    xrCentre(); placeDock();
+    if (eyeH === null && ++xrFrames > 20) {               // wait for a steady head pose, then read the real eye height
+      headFlat(); eyeH = xrFloorRef && _hp.y > .8 && _hp.y < 2.2 ? _hp.y : 1.6; xrFit();
+    }
+    if (eyeH) groundAll(true);                            // new rooms are laid onto the floor as they load (no work once done)
+    xrCentre(); placeDock(); updateHands();
     let inputs = 0;
     for (const c of ctrls) {
       const ln = c.children[0] && c.children[0].userData.laser; if (ln) ln.visible = !!c.userData.on;
@@ -1641,6 +1758,7 @@ function loop(){
     // looking at a marker for 1.5 s opens it only when no hand or controller is around (otherwise it would fire by accident)
     let g = null; if (inputs) { if (reticle) reticle.visible = false; gazeT = gazeO = null; } else g = xrGaze(now);
     setHover(hov || g);
+    if (vrMenu && vrMenu.visible) vmHover(hovered === vrMenu ? vrMenu.userData.uv : null);
   } else {
     if (inertia) { lon += inertia.vlon; lat = THREE.MathUtils.clamp(lat + inertia.vlat, -85, 85); inertia.vlon *= .92; inertia.vlat *= .92; if (Math.abs(inertia.vlon) + Math.abs(inertia.vlat) < .01) inertia = null; }
     if (autoRotate && now - lastInteract > 1500) lon += .04;
