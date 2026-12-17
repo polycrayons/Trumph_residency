@@ -1256,7 +1256,7 @@ function panelSprite(title, lines){
   x.font = FS; x.fillStyle = 'rgba(245,239,224,.6)'; x.fillText('Point here and press to close', pad, y + 6 * s);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t, depthTest:false, transparent:true}));
-  const h = 2.6 * c.height / c.width * 1.6; sp.scale.set(h * c.width / c.height, h, 1); sp.renderOrder = 15; sp.userData.base = sp.scale.clone();
+  const h = 2.6 * c.height / c.width * 1.6 * .6;   // VR panel: compact sp.scale.set(h * c.width / c.height, h, 1); sp.renderOrder = 15; sp.userData.base = sp.scale.clone();
   return sp;
 }
 let xrPanel = null;
@@ -1285,6 +1285,7 @@ function buildHotspots(p){
     lb.position.copy(dir(l.yaw, pitch - 5.4).multiplyScalar(9.6));   // fully below the ring, no overlap
     lb.scale.multiplyScalar(1.15); lb.userData.base = lb.scale.clone();
     lb.renderOrder = 12; lb.visible = TOUCH && !xrOn(); lb.userData.isLabel = true;
+    lb.userData.p0 = lb.position.clone(); lb.userData.pXR = dir(l.yaw, pitch - 2.6).multiplyScalar(9.6);   // VR: closer under the smaller ring
     sp.userData.label = lb; hotGroup.add(lb);
   }
   for (const it of p.info || []) {
@@ -1328,7 +1329,6 @@ async function go(id, opts = {}){
     mesh.material.map = t1; mesh.material.needsUpdate = true;
   } catch (err) { console.warn(err); }
   $('tLoad').classList.remove('on');
-  if (xrOn()) buildDock();
 }
 async function upgrade(id, mesh, p){
   try {
@@ -1337,7 +1337,6 @@ async function upgrade(id, mesh, p){
     if (current !== id) return;
     mesh.material.map = t1; mesh.material.needsUpdate = true;
   } catch (err) { console.warn(err); }
-  if (xrOn()) buildDock();
 }
 function fadeIn(mesh, ms = 450){
   const start = performance.now(), old = curMesh; curMesh = mesh;
@@ -1493,13 +1492,26 @@ function gyroQuat(){
 // ---- WebXR ----
 // In VR the panorama is shown at a natural room distance (XR_R metres) instead of 50 m, so walls, furniture and people
 // read at true scale; the gold rings sit just in front of the walls, and image overlays stay locked to the panorama.
-const XR_R = 4;
+const XR_R = 10;
+// In VR markers are drawn much smaller than on screen (rings ~62% smaller, names and (i) ~50-60% smaller)
+const XR_K = {ring:.38, label:.5, info:.4, tag:.5};
 function xrFit(){
-  const on = !!(renderer && renderer.xr.isPresenting), kp = on ? XR_R / R : 1, kh = on ? XR_R * .8 / 10 : 1;
+  const on = xrOn(), kp = on ? XR_R / R : 1, kh = on ? XR_R * .8 / 10 : 1;
   panoGroup.scale.setScalar(kp); hotGroup.scale.setScalar(kh);
-  for (const o of hotGroup.children) if (o.userData.img) {
-    const f = on ? XR_R * .96 / (20 * kh) : 1; o.position.copy(o.userData.p0).multiplyScalar(f); o.scale.copy(o.userData.s0).multiplyScalar(f); }
+  if (!on) { panoGroup.position.set(0, 0, 0); hotGroup.position.set(0, 0, 0); }
+  for (const o of hotGroup.children) {
+    const u = o.userData;
+    if (u.img) { const f = on ? XR_R * .96 / (20 * kh) : 1; o.position.copy(u.p0).multiplyScalar(f); o.scale.copy(u.s0).multiplyScalar(f); continue; }
+    if (!u.base || u.from) continue;                      // the VR info panel sizes itself
+    if (!u.b0) u.b0 = u.base.clone();
+    const k = !on ? 1 : u.go ? XR_K.ring : u.isLabel ? XR_K.label : u.act ? XR_K.info : XR_K.tag;
+    u.base = u.b0.clone().multiplyScalar(k); o.scale.copy(u.base);
+    if (u.isLabel && u.pXR) o.position.copy(on ? u.pXR : u.p0);
+  }
 }
+// The panorama was photographed from one point, so in VR it must stay centred on your eyes. When it stayed fixed, turning
+// round moved your eyes ~10-20 cm (they sit in front of the neck) and the room looked bigger behind you than in front.
+function xrCentre(){ headFlat(); panoGroup.position.copy(_hp); hotGroup.position.copy(_hp); }
 const ctrls = [];
 function setupXR(){
   const noVR = () => { const b = $('tVR'); b.lastChild.textContent = 'Open on a VR headset'; setTimeout(() => b.lastChild.textContent = 'Enter VR', 2600); };
@@ -1555,30 +1567,23 @@ function xrGaze(now){
   return o;
 }
 function buildDock(){
-  if (!dock) return;
-  setHover(null); disposeKids(dock);
-  const g = current ? groupOf(current) : null;
-  const mk = (t, kind, k, act) => { const sp = labelSprite(t, kind); sp.scale.multiplyScalar(k); sp.userData.base = sp.scale.clone(); sp.renderOrder = 20; if (act) sp.userData.act = act; dock.add(sp); return sp; };
-  // row 1: room name · row 2: Previous and Next, far apart · row 3: Exit VR on its own, so it is never pressed by mistake
-  if (current) mk(P[current].label, 'tag', 1, null).position.set(0, .5, 0);
-  if (g) {
-    const prev = mk('‹ Previous', 'btn', .9, () => step(-1)), next = mk('Next ›', 'btn', .9, () => step(1));
-    const GAP = .3, w = Math.max(prev.scale.x, next.scale.x);      // equal slots; hover grows a button 15%, still well inside the gap
-    prev.position.set(-(w + GAP) / 2, 0, 0); next.position.set((w + GAP) / 2, 0, 0);
-  }
-  const ex = mk('Exit VR', 'tag', .85, () => renderer.xr.getSession()?.end()); ex.position.set(0, g ? -.5 : 0, 0);
+  if (!dock || dock.children.length) return;           // built once: no Previous / Next in VR, only a small Exit
+  const ex = labelSprite('Exit VR', 'tag'); ex.material.opacity = .8;
+  ex.scale.multiplyScalar(.16); ex.userData.base = ex.scale.clone(); ex.renderOrder = 30;
+  ex.userData.act = () => renderer.xr.getSession()?.end(); dock.add(ex);
 }
-let dockPlaced = false;
-const _hd = new THREE.Vector3(), _hp = new THREE.Vector3(), _dd = new THREE.Vector3();
+let dockPlaced = false, dockYaw = 0;
+const _hd = new THREE.Vector3(), _hp = new THREE.Vector3();
 function headFlat(){ const xc = renderer.xr.getCamera(); xc.getWorldDirection(_hd); _hd.y = 0; if (_hd.lengthSq() < 1e-6) _hd.set(0, 0, -1); _hd.normalize(); _hp.setFromMatrixPosition(xc.matrixWorld); }
-// the dock stays put while you look around, and comes back in front of you once you turn well away from it
-function dockFar(){ headFlat(); _dd.copy(dock.position).sub(_hp); _dd.y = 0; return _dd.lengthSq() < 1e-6 || _dd.normalize().dot(_hd) < Math.cos(THREE.MathUtils.degToRad(60)); }
-function placeDock(rebuild){
+// Exit sits low at the bottom edge of your view (about 32 degrees below the horizon, 1.2 m away) and turns with you,
+// smoothly, so you can glance down to it but it never sits in the scene you are looking at
+function placeDock(){
   if (!dock || !xrOn()) return;
-  if (rebuild !== false) buildDock();
   headFlat();
-  dock.position.copy(_hp).addScaledVector(_hd, 2).add(new THREE.Vector3(0, -.75, 0));   // 2 m ahead, a little below eye level: easy to point at, out of the way of the room
-  dock.lookAt(_hp.x, dock.position.y, _hp.z);
+  const want = Math.atan2(_hd.x, _hd.z);
+  if (!dockPlaced) dockYaw = want; else dockYaw += (((want - dockYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * .08;
+  const a = THREE.MathUtils.degToRad(32), d = 1.2;
+  dock.position.set(_hp.x + Math.sin(dockYaw) * Math.cos(a) * d, _hp.y - Math.sin(a) * d, _hp.z + Math.cos(dockYaw) * Math.cos(a) * d);
   dockPlaced = true;
 }
 function step(k){
@@ -1596,7 +1601,7 @@ function loop(){
   fxTime.value = now / 1000;
   if (renderer.xr.isPresenting) {
     let hov = null;
-    if (!dockPlaced || dockFar()) placeDock(!dockPlaced);
+    xrCentre(); placeDock();
     for (const c of ctrls) { if (!c.userData.on) continue; const h = xrPick(c); if (h) hov = h.object;
       if (c.userData.line) { c.userData.line.material.color.setHex(h ? 0x00e676 : 0xf3dc9f); c.userData.line.scale.z = h ? Math.max(.3, h.distance) : 12; } }
     const g = xrGaze(now); setHover(hov || g);
