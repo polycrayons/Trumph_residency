@@ -541,7 +541,7 @@ h1 em,h2 em,h3 em,.fly-cap h2 em,.scard b em{font-size:1em}
 .t-rush{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:2;background:radial-gradient(ellipse at center,transparent 25%,rgba(5,8,8,.55) 65%,rgba(5,8,8,.95) 100%)}
 
 #tSound .w{display:none} #tSound[aria-pressed="true"] .w{display:block} #tSound[aria-pressed="true"] .x{display:none}
-#tSound[aria-pressed="true"],#tNight[aria-pressed="true"]{background:linear-gradient(145deg,var(--gold-hi),var(--gold));color:#111;border-color:var(--gold)}
+#tSound[aria-pressed="true"],#tNight[aria-pressed="true"],#tGuide[aria-pressed="true"]{background:linear-gradient(145deg,var(--gold-hi),var(--gold));color:#111;border-color:var(--gold)}
 .t-info{position:absolute;z-index:8;width:min(300px,82vw);padding:18px 20px 16px;border-radius:14px;background:rgba(8,12,12,.9);border:1px solid rgba(232,204,138,.45);backdrop-filter:blur(10px);color:#fff;box-shadow:0 20px 50px rgba(0,0,0,.5);opacity:0;translate:0 8px;pointer-events:none;transition:opacity .25s,translate .25s}
 .t-info.on{opacity:1;translate:0 0;pointer-events:auto}
 .t-info small{display:block;font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:var(--gold);margin-bottom:6px}
@@ -1149,6 +1149,7 @@ window.TR_GMAPS_KEY = "";</script>
     <button class="t-btn" id="tZoomOut" type="button" aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 12h14"/></svg></button>
     <button class="t-btn" id="tZoomIn" type="button" aria-label="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 12h14M12 5v14"/></svg></button>
     <button class="t-btn" id="tAuto" type="button" aria-pressed="false" aria-label="Auto-rotate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+    <button class="t-btn" id="tGuide" type="button" aria-pressed="false" aria-label="Guided tour" title="Guided tour"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
     <button class="t-btn" id="tGyro" type="button" aria-pressed="false" aria-label="Move phone to look" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button>
     <button class="t-btn" id="tNight" type="button" aria-pressed="false" aria-label="Day or night" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
     <button class="t-btn" id="tSound" type="button" aria-pressed="false" aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="w" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="x" d="M16 9l5 6M21 9l-5 6"/></svg></button>
@@ -1271,7 +1272,8 @@ const P = D.panos;
 const $ = id => document.getElementById(id);
 let night = false;
 const NIGHT = () => night;
-const pv = (id, sz) => `pano/${id}${NIGHT() && P[id].night ? '_n' : ''}_${sz}.webp`;
+// a room can name its own image files (src / srcNight, any URL); otherwise the standard pano/<id>_<size>.webp files are used
+const pv = (id, sz) => { const p = P[id], n = NIGHT() && p.night; if (p.src) return n && p.srcNight ? p.srcNight : p.src; return `pano/${id}${n ? '_n' : ''}_${sz}.webp`; };
 const lo = id => pv(id, 'lo');
 const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -1391,7 +1393,7 @@ function init(){
   renderer.xr.setReferenceSpaceType('local-floor');   // y = 0 is your real floor, so the head sits at your true eye height (about 1.6 m standing)
   $('stage').appendChild(renderer.domElement);
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(fov, 1, .1, 200);
+  camera = new THREE.PerspectiveCamera(fov, 1, .1, 200); camera.layers.enable(1);   // screen view shows the left eye of stereo rooms
   rig = new THREE.Group(); rig.add(camera); scene.add(rig);
   panoGroup = new THREE.Group(); scene.add(panoGroup);
   hotGroup = new THREE.Group(); scene.add(hotGroup);
@@ -1580,6 +1582,14 @@ function makeSphere(p){
   g.scale(-1, 1, 1);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({transparent:true, opacity:0, depthWrite:false}));
   m.rotation.y = -Math.PI / 2;
+  // stereo: true = one over-under image, top half for the left eye, bottom half for the right eye. In VR each eye sees only
+  // its half (three.js draws layer 1 to the left eye, layer 2 to the right); on screen the left-eye half is shown.
+  if (p.stereo && !p.partial) {
+    const half = (geo, top) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * .5 + (top ? .5 : 0)); uv.needsUpdate = true; return geo; };
+    const gR = half(g.clone(), false); half(g, true);
+    m.layers.set(1);
+    const right = new THREE.Mesh(gR, m.material); right.layers.set(2); m.add(right);   // shares the material: fades and image swaps stay in step
+  }
   return m;
 }
 
@@ -1744,7 +1754,7 @@ function fadeIn(mesh, ms = 450){
     const k = Math.min(1, (performance.now() - start) / ms);
     mesh.material.opacity = k;
     if (k < 1) onFrame(step);
-    else { mesh.material.transparent = false; mesh.material.depthWrite = true; mesh.material.needsUpdate = true; if (old) { panoGroup.remove(old); (old.userData.videos || []).forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.geometry.dispose(); old.material.dispose(); } }
+    else { mesh.material.transparent = false; mesh.material.depthWrite = true; mesh.material.needsUpdate = true; if (old) { panoGroup.remove(old); (old.userData.videos || []).forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.geometry.dispose(); old.children.forEach(c => c.geometry && c.geometry.dispose()); old.material.dispose(); } }
   })();
 }
 
@@ -1753,6 +1763,7 @@ function setupInput(){
   const el = renderer.domElement;
   let down = null, pts = new Map(), pinch0 = 0, fov0 = fov, vlon = 0, vlat = 0, last = null;
   el.addEventListener('pointerdown', e => {
+    setGuide(false);                                       // you took over
     if (walking) return;
     el.setPointerCapture(e.pointerId); pts.set(e.pointerId, e);
     if (pts.size === 1) { down = {x:e.clientX, y:e.clientY, lon, lat, t:performance.now(), moved:false}; last = {x:e.clientX, y:e.clientY, t:performance.now()}; }
@@ -1990,7 +2001,7 @@ function setupXR(){
     c.add(makeLaser());
     c.addEventListener('connected', e => { c.userData.on = true; c.userData.hand = !!e.data.hand; c.userData.src = e.data; });
     c.addEventListener('disconnected', () => { c.userData.on = false; c.userData.hand = false; c.userData.src = null; c.userData.hk = null; });
-    const press = () => { if (!c.userData.on || !inReach(c)) return; UI.init(); const h = xrPick(c); if (h && activate(h.object)) { haptic(c, .45, 32); UI.click(panOf(h.point)); } };
+    const press = () => { if (!c.userData.on || !inReach(c)) return; UI.init(); const h = xrPick(c); if (!h || h.object !== vrMenu) setGuide(false); if (h && activate(h.object)) { haptic(c, .45, 32); UI.click(panOf(h.point)); } };
     c.addEventListener('select', press);            // trigger, or pinch with bare hands
     c.addEventListener('squeeze', press);           // grip button works too
     scene.add(c); ctrls.push(c);
@@ -2149,6 +2160,28 @@ function animateMarkers(now){
     o.scale.copy(o.userData.base).multiplyScalar(k);
   }
 }
+// ---- guided tour: moves through the rooms on its own (a group in order, then the next group), with a slow look-around
+// on screen; any touch, drag or VR press hands control back to you ----
+let guide = null; const GUIDE_MS = 14000;
+function guideNext(){
+  const g = groupOf(current) || GROUPS[0], i = g[2].indexOf(current);
+  if (i >= 0 && i < g[2].length - 1) return g[2][i + 1];
+  const ng = GROUPS[(GROUPS.indexOf(g) + 1) % GROUPS.length]; return ng[2][0];
+}
+function setGuide(on){
+  if (!!guide === on) return;
+  if (on) { guide = {t:performance.now(), auto:autoRotate}; autoRotate = true; }
+  else { autoRotate = guide.auto; guide = null; }
+  $('tGuide') && $('tGuide').setAttribute('aria-pressed', on); $('tAuto').setAttribute('aria-pressed', autoRotate);
+  if (vrMenu && vrMenu.visible) vmDraw();
+}
+function guideTick(now){
+  if (!guide || walking || now - guide.t < GUIDE_MS) return;
+  guide.t = now; const n = guideNext(); if (!n || !P[n]) return;
+  if (xrOn()) return xrWalk(n);
+  const l = (P[current].links || []).find(l => l.to === n);           // next room is through a door here: walk through it
+  if (l) walk(n, l.ay !== undefined ? [l.ay, l.ap] : null, l.yaw, l.pitch); else go(n);
+}
 const LASER_IDLE = 0xf3dc9f, LASER_HIT = 0x7dffb0;
 function makeLaser(){
   const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
@@ -2186,7 +2219,6 @@ function buildDock(){
   const mk = (t, act) => { const b = labelSprite(t, 'tag'); b.material.opacity = .8; b.material.depthTest = true;
     b.scale.multiplyScalar(.16); b.userData.base = b.scale.clone(); b.renderOrder = 30; b.userData.act = act; dock.add(b); return b; };
   mk('☰ Menu', toggleVrMenu);
-  const snd = mk(sndText(), () => { $('tSound').click(); setSndBtn(snd); });   // the same room ambience as the 2D sound button
   mk('Exit VR', () => renderer.xr.getSession()?.end());
   layoutDock();
 }
@@ -2197,33 +2229,69 @@ function setSndBtn(b){
 }
 function layoutDock(){ const GAP = .025, w = dock.children.reduce((s, b) => s + b.scale.x, 0) + GAP * (dock.children.length - 1); let x = -w / 2; for (const b of dock.children) { b.position.x = x + b.scale.x / 2; x += b.scale.x + GAP; } }
 // ---- VR menu: every room and amenity on one panel; point with a hand or controller and pinch / press to jump there ----
-const VM = {W:900, H:1100, rowH:66, perPage:11, top:264};
+const VM = {W:900, H:1100, perPage:8};
 const VM_SHORT = {high:'Floors 18–28', low:'Floors 9–16', views:'Views', amen:'Amenities', comm:'Retail', loc:'Neighbourhood'};
+const VM_NAME = {high:'Signature Residences', low:'Residences', views:'Views', amen:'Amenities', comm:'Retail Podium', loc:'Neighbourhood'};
 let vrMenu = null, vmTab = null, vmPage = 0, vmHot = null, vmRegions = [];
+// the same choices as the 2D sidebar: Explore (categories) -> Rooms or Levels -> Time -> Direction
 function vmDraw(){
   const c = vrMenu.userData.canvas, x = c.getContext('2d'), {W, H} = VM; vmRegions = [];
   x.clearRect(0, 0, W, H);
-  x.fillStyle = 'rgba(10,20,21,.94)'; roundRect(x, 4, 4, W - 8, H - 8, 28); x.fill(); x.lineWidth = 3; x.strokeStyle = 'rgba(214,180,111,.7)'; x.stroke();
+  x.fillStyle = 'rgba(11,23,25,.95)'; roundRect(x, 4, 4, W - 8, H - 8, 34); x.fill(); x.lineWidth = 3; x.strokeStyle = 'rgba(212,176,106,.65)'; x.stroke();
   const fit = (t, max) => { if (x.measureText(t).width <= max) return t; while (t.length > 2 && x.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
-  const btn = (key, rx, ry, rw, rh, label, o, act) => {
+  const pill = (key, rx, ry, rw, rh, label, on, act) => {
     vmRegions.push({key, x:rx, y:ry, w:rw, h:rh, act});
-    x.fillStyle = o.on ? '#d6b46f' : vmHot === key ? 'rgba(214,180,111,.3)' : 'rgba(255,255,255,.06)'; roundRect(x, rx, ry, rw, rh, 14); x.fill();
-    x.fillStyle = o.on ? '#0d1f21' : '#f5efe0'; x.font = o.font || '500 30px Jost, Arial, sans-serif'; x.textBaseline = 'middle';
-    x.textAlign = o.left ? 'left' : 'center'; x.fillText(fit(label, rw - 48), o.left ? rx + 24 : rx + rw / 2, ry + rh / 2 + 1);
+    const hot = vmHot === key;
+    x.fillStyle = on ? '#d4b06a' : hot ? 'rgba(212,176,106,.26)' : 'rgba(255,255,255,.05)'; roundRect(x, rx, ry, rw, rh, rh / 2); x.fill();
+    if (!on) { x.lineWidth = 2; x.strokeStyle = hot ? 'rgba(241,217,156,.9)' : 'rgba(212,176,106,.38)'; x.stroke(); }
+    x.fillStyle = on ? '#0b1719' : '#f5efe0'; x.font = '500 27px Jost, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(fit(label, rw - 36), rx + rw / 2, ry + rh / 2 + 1);
   };
-  x.fillStyle = '#f3dc9f'; x.font = 'italic 500 42px Georgia, serif'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText('Rooms & Amenities', 40, 56);
-  btn('close', W - 104, 20, 80, 72, '×', {font:'400 48px Jost, Arial, sans-serif'}, closeVrMenu);
-  GROUPS.forEach((g, i) => btn('t' + g[0], 30 + (i % 3) * 290, 104 + Math.floor(i / 3) * 74, 280, 64, VM_SHORT[g[0]] || g[1], {on:g[0] === vmTab}, () => { vmTab = g[0]; vmPage = 0; vmHot = null; vmDraw(); }));
-  const g = GROUPS.find(g => g[0] === vmTab) || GROUPS[0], ids = g[2], pages = Math.max(1, Math.ceil(ids.length / VM.perPage));
-  vmPage = Math.min(vmPage, pages - 1);
-  ids.slice(vmPage * VM.perPage, (vmPage + 1) * VM.perPage).forEach((id, j) =>
-    btn('r' + id, 30, VM.top + j * VM.rowH, W - 60, VM.rowH - 8, P[id].label, {on:id === current, left:true}, () => { closeVrMenu(); if (id !== current) xrWalk(id); }));
-  if (pages > 1) {
-    btn('pp', 30, H - 96, 200, 64, '‹ Back', {}, () => { vmPage = (vmPage - 1 + pages) % pages; vmDraw(); });
-    btn('pn', W - 230, H - 96, 200, 64, 'More ›', {}, () => { vmPage = (vmPage + 1) % pages; vmDraw(); });
-    x.fillStyle = 'rgba(245,239,224,.6)'; x.font = '400 26px Jost, Arial, sans-serif'; x.textAlign = 'center'; x.fillText(`${vmPage + 1} / ${pages}`, W / 2, H - 64);
+  const head = (y, t) => { x.font = '600 20px Jost, Arial, sans-serif'; x.fillStyle = 'rgba(212,176,106,.9)'; x.textAlign = 'left'; x.textBaseline = 'middle'; if ('letterSpacing' in x) x.letterSpacing = '5px'; x.fillText(t.toUpperCase(), 44, y); if ('letterSpacing' in x) x.letterSpacing = '0px'; };
+  const X0 = 40, GAP = 16, CW = (W - X0 * 2 - GAP) / 2, X1 = X0 + CW + GAP, RH = 58, ROW = 70;
+  x.fillStyle = '#f1d99c'; x.font = 'italic 500 40px Georgia, serif'; x.textAlign = 'left'; x.textBaseline = 'middle';
+  x.fillText('Trump Residency', 44, 62);
+  pill('close', W - 112, 30, 72, 64, '×', false, closeVrMenu);
+  let y = 132; head(y, 'Explore'); y += 26;
+  GROUPS.forEach((g, i) => pill('t' + g[0], i % 2 ? X1 : X0, y + Math.floor(i / 2) * ROW, CW, RH, VM_NAME[g[0]] || g[1], g[0] === vmTab, () => { vmTab = g[0]; vmPage = 0; vmHot = null; vmDraw(); }));
+  y += Math.ceil(GROUPS.length / 2) * ROW + 22;
+  const g = GROUPS.find(g => g[0] === vmTab) || GROUPS[0], vk = viewKeyOf(current) || viewState;
+  if (g[0] === 'views') {
+    head(y, 'Levels'); y += 26;
+    FLOORS.forEach(([v, l], i) => pill('f' + v, i % 2 ? X1 : X0, y + Math.floor(i / 2) * ROW, CW, RH, l, vk.floor === v, () => vmView('floor', v)));
+    y += Math.ceil(FLOORS.length / 2) * ROW + 22;
+    head(y, 'Time'); y += 26;
+    [['Day', 'Day'], ['Night', 'Night']].forEach(([v, l], i) => pill('h' + v, i ? X1 : X0, y, CW, RH, l, vk.time === v, () => vmView('time', v)));
+    y += ROW + 22;
+    head(y, 'Direction'); y += 26;
+    const C4 = (W - X0 * 2 - GAP * 3) / 4;
+    DIRS.forEach(([v, l], i) => pill('d' + v, X0 + i * (C4 + GAP), y, C4, RH, l, vk.dir === v, () => vmView('dir', v)));
+  } else {
+    head(y, 'Rooms  ·  ' + (VM_SHORT[g[0]] || g[1])); y += 26;
+    const ids = g[2], pages = Math.max(1, Math.ceil(ids.length / VM.perPage)); vmPage = Math.min(vmPage, pages - 1);
+    ids.slice(vmPage * VM.perPage, (vmPage + 1) * VM.perPage).forEach((id, j) => pill('r' + id, j % 2 ? X1 : X0, y + Math.floor(j / 2) * ROW, CW, RH, P[id].label, id === current, () => vmGo(id)));
+    y += Math.ceil(VM.perPage / 2) * ROW;
+    if (pages > 1) {
+      pill('pp', X0, y, 200, 52, '‹ Prev', false, () => { vmPage = (vmPage - 1 + pages) % pages; vmHot = null; vmDraw(); });
+      pill('pn', W - X0 - 200, y, 200, 52, 'Next ›', false, () => { vmPage = (vmPage + 1) % pages; vmHot = null; vmDraw(); });
+      x.fillStyle = 'rgba(245,239,224,.6)'; x.font = '400 24px Jost, Arial, sans-serif'; x.textAlign = 'center'; x.fillText(`${vmPage + 1} / ${pages}`, W / 2, y + 27);
+    }
+    y += 64 + 22;
+    if (current && P[current].night) {                       // Time, only where this room has a night image
+      head(y, 'Time'); y += 26;
+      pill('hd', X0, y, CW, RH, 'Day', !night, () => { if (night) { $('tNight').click(); setTimeout(() => vrMenu.visible && vmDraw(), 900); } });
+      pill('hn', X1, y, CW, RH, 'Night', night, () => { if (!night) { $('tNight').click(); setTimeout(() => vrMenu.visible && vmDraw(), 900); } });
+    }
   }
+  pill('gd', X0, H - 96, CW, RH, guide ? '■  Stop guided tour' : '▶  Guided tour', !!guide, () => { setGuide(!guide); });
+  pill('sd', X1, H - 96, CW, RH, soundOn ? '♪  Sound on' : '♪  Sound off', soundOn, () => { $('tSound').click(); vmDraw(); });
   vrMenu.material.map.needsUpdate = true;
+}
+function vmGo(id){ closeVrMenu(); if (id !== current) xrWalk(id); }
+function vmView(k, v){
+  const s = {...(viewKeyOf(current) || viewState)}; s[k] = v; Object.assign(viewState, s);
+  const id = D.views[s.floor] && D.views[s.floor][s.time] && D.views[s.floor][s.time][s.dir];
+  if (id && id !== current) vmGo(id); else vmDraw();
 }
 const vmAt = uv => { if (!uv) return null; const px = uv.x * VM.W, py = (1 - uv.y) * VM.H; return vmRegions.find(r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) || null; };
 function vmHover(uv){ const r = vmAt(uv), k = r ? r.key : null; if (k !== vmHot) { vmHot = k; vmDraw(); } }
@@ -2235,7 +2303,7 @@ function openVrMenu(){
     vrMenu.renderOrder = 25; vrMenu.visible = false; scene.add(vrMenu);
     Object.assign(vrMenu.userData, {canvas:c, menu:true, noGrow:true, base:new THREE.Vector3(1, 1, 1), act:() => { const r = vmAt(vrMenu.userData.uv); if (r) r.act(); }});
   }
-  const g = groupOf(current) || GROUPS[0]; vmTab = g[0]; vmPage = Math.max(0, Math.floor(g[2].indexOf(current) / VM.perPage)); vmHot = null; vmDraw();
+  const g = groupOf(current) || GROUPS[0]; vmTab = viewKeyOf(current) ? 'views' : g[0]; vmPage = Math.max(0, Math.floor(g[2].indexOf(current) / VM.perPage)); vmHot = null; vmDraw();
   // on your left, about an arm's length away, a little below eye level, turned to face you; it stays there until closed
   headFlat(); const yaw = Math.atan2(_hd.x, _hd.z) + THREE.MathUtils.degToRad(32);
   vrMenu.position.set(_hp.x + Math.sin(yaw) * .95, _hp.y - .12, _hp.z + Math.cos(yaw) * .95); vrMenu.lookAt(_hp);
@@ -2268,6 +2336,7 @@ const look = new THREE.Vector3();
 function loop(){
   const now = performance.now();
   if (frameQ.length) { const q = frameQ.splice(0); for (const f of q) f(); }
+  guideTick(now);
   if (!walking && camera && Math.abs(camera.fov - fov) > .01) { camera.fov += (fov - camera.fov) * .16; camera.updateProjectionMatrix(); }
   if (infoOpen) placeInfo();
   fxTime.value = now / 1000;
@@ -2455,6 +2524,7 @@ function setDrawer(o){ $('drawer').classList.toggle('open', o); tour.classList.t
 $('dClose').onclick = () => setDrawer(false);
 $('tZoomIn').onclick = () => setFov(fov - 10);
 $('tZoomOut').onclick = () => setFov(fov + 10);
+$('tGuide').onclick = () => setGuide(!guide);
 $('tAuto').onclick = () => { autoRotate = !autoRotate; $('tAuto').setAttribute('aria-pressed', autoRotate); };
 $('tFull').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : tour.requestFullscreen?.())?.catch?.(() => {}); };
 if (innerWidth > 900) setDrawer(true);
