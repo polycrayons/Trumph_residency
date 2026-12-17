@@ -1039,6 +1039,10 @@ let floorRing = null;
 let current = null, curMesh = null, lon = 0, lat = 0, fov = 75, autoRotate = false, gyroOn = false, lastInteract = 0;
 let ok = true;
 const R = 50;
+// Animations step on the renderer's own frame loop. In VR the browser stops window.requestAnimationFrame and only the
+// XR session's frames run, so anything driven by requestAnimationFrame (room fades, tweens) would freeze mid-way.
+const frameQ = [];
+const onFrame = f => { frameQ.push(f); return 0; };
 
 function init(){
   try {
@@ -1165,7 +1169,7 @@ function addLive(mesh, p, id){
     if (L.mask) texLoader.load(L.mask, t => { t.colorSpace = THREE.NoColorSpace; U.mask.value = t; U.useMask.value = 1; });
     if (L.shadow) texLoader.load(L.shadow, t => { t.colorSpace = THREE.NoColorSpace; U.shadow.value = t; U.useShadow.value = 1; });
     const o = new THREE.Mesh(g, m); o.renderOrder = L.type === 'key' ? 3 : L.type === 'screen' ? 2 : 1; mesh.add(o);
-    v.addEventListener('playing', () => { const t0 = performance.now(); (function f(){ U.op.value = Math.min(1, (performance.now() - t0) / 600); if (U.op.value < 1) requestAnimationFrame(f); })(); }, {once:true});
+    v.addEventListener('playing', () => { const t0 = performance.now(); (function f(){ U.op.value = Math.min(1, (performance.now() - t0) / 600); if (U.op.value < 1) onFrame(f); })(); }, {once:true});
     v.play().catch(() => {});
     mesh.userData.videos = (mesh.userData.videos || []).concat(v);
   }
@@ -1281,7 +1285,7 @@ async function go(id, opts = {}){
     mesh.material.map = t0; mesh.material.needsUpdate = true;
     fadeIn(mesh, opts.walkIn ? 90 : 450);
     if (opts.walkIn) { $('tLoad').classList.remove('on'); upgrade(id, mesh, p); return; }
-    const big = p.partial ? pv(id, 'hi') : (maxTex() >= 8192 && innerWidth > 900 ? pv(id, 'hi') : pv(id, 'md'));
+    const big = p.partial ? pv(id, 'hi') : (maxTex() >= 8192 && innerWidth > 900 && !renderer.xr.isPresenting ? pv(id, 'hi') : pv(id, 'md'));
     const t1 = await loadTex(big);
     if (current !== id) return;
     mesh.material.map = t1; mesh.material.needsUpdate = true;
@@ -1291,7 +1295,7 @@ async function go(id, opts = {}){
 }
 async function upgrade(id, mesh, p){
   try {
-    const big = (maxTex() >= 8192 && innerWidth > 900 ? pv(id, 'hi') : pv(id, 'md'));
+    const big = (maxTex() >= 8192 && innerWidth > 900 && !renderer.xr.isPresenting ? pv(id, 'hi') : pv(id, 'md'));
     const t1 = await loadTex(big);
     if (current !== id) return;
     mesh.material.map = t1; mesh.material.needsUpdate = true;
@@ -1303,7 +1307,7 @@ function fadeIn(mesh, ms = 450){
   (function step(){
     const k = Math.min(1, (performance.now() - start) / ms);
     mesh.material.opacity = k;
-    if (k < 1) requestAnimationFrame(step);
+    if (k < 1) onFrame(step);
     else { mesh.material.transparent = false; mesh.material.depthWrite = true; mesh.material.needsUpdate = true; if (old) { panoGroup.remove(old); (old.userData.videos || []).forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.geometry.dispose(); old.material.dispose(); } }
   })();
 }
@@ -1380,7 +1384,7 @@ function activate(o){
 }
 const yawOf = v => THREE.MathUtils.radToDeg(Math.atan2(v.x, -v.z)), pitchOf = v => THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-function tween(ms, f){ return new Promise(res => { const t0 = performance.now(); (function st(){ const k = Math.min(1, (performance.now() - t0) / ms); f(ease(k), k); if (k < 1) requestAnimationFrame(st); else res(); })(); }); }
+function tween(ms, f){ return new Promise(res => { const t0 = performance.now(); (function st(){ const k = Math.min(1, (performance.now() - t0) / ms); f(ease(k), k); if (k < 1) onFrame(st); else res(); })(); }); }
 // ---- walking between rooms: turn to the doorway, step forward, arrive in the next room still moving ----
 let walking = false;
 async function walk(id, arrive, yaw, pitch, slow = 1){
@@ -1539,6 +1543,7 @@ function step(k){
 const look = new THREE.Vector3();
 function loop(){
   const now = performance.now();
+  if (frameQ.length) { const q = frameQ.splice(0); for (const f of q) f(); }
   if (!walking && camera && Math.abs(camera.fov - fov) > .01) { camera.fov += (fov - camera.fov) * .16; camera.updateProjectionMatrix(); }
   if (infoOpen) placeInfo();
   fxTime.value = now / 1000;
