@@ -1626,16 +1626,18 @@ let eyeH = null, xrFloorRef = true, xrFrames = 0;
 // shown on that room's own shape: the floor at the camera's height ("camH", the render camera, ~1.5 m) below the eyes, walls
 // where the floor ends, a ceiling above. Each pixel keeps its own direction (panoMat), so the picture is not bent at all;
 // only the depth the two eyes feel becomes the real one: near doors near, the far window far.
-const ROOM = {ceil:2.9};                                       // ceiling height above the floor (m)
+// ceiling height above the floor; nearest a wall may come (m). Closer than ~0.8 m the eyes must cross far more than the
+// Quest's fixed focus allows, which strains them (Meta's own comfort advice is to keep content at least ~0.75 m away)
+const ROOM = {ceil:2.9, near:.8};
 const roomOn = id => !!(xrOn() && P[id] && !P[id].partial && !P[id].fx && P[id].room === true && Array.isArray(P[id].wall));
 // distance (m) along a direction given in the panorama's own frame (the sphere geometry: image u = atan2(z, x) / 2pi)
 function roomDistLocal(dx, dy, dz, id){
   const p = P[id], w = p.wall, n = w.length, cam = p.camH || 1.5;
   let ph = Math.atan2(dz, dx); if (ph < 0) ph += Math.PI * 2;
-  const f = ph / (Math.PI * 2) * n, i = Math.floor(f) % n, k = f - Math.floor(f), wall = w[i] * (1 - k) + w[(i + 1) % n] * k;
+  const f = ph / (Math.PI * 2) * n, i = Math.floor(f) % n, k = f - Math.floor(f), wall = Math.max(ROOM.near, w[i] * (1 - k) + w[(i + 1) % n] * k);
   const hz = Math.hypot(dx, dz), tw = hz > 1e-6 ? wall / hz : Infinity;
   const tf = dy < -1e-6 ? cam / -dy : Infinity, tc = dy > 1e-6 ? Math.max(.6, ROOM.ceil - cam) / dy : Infinity;
-  return Math.min(tw, tf, tc, XR_R);
+  return Math.max(ROOM.near, Math.min(tw, tf, tc, XR_R));   // also the floor right under you stays at a comfortable distance
 }
 // same, for a direction in the world (the sphere is turned -90 degrees: world (x, y, z) is (z, y, -x) in its own frame)
 function roomDist(v){ return roomOn(current) ? roomDistLocal(v.z, v.y, -v.x, current) : XR_R; }
