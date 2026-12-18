@@ -1089,7 +1089,9 @@ const texLoader = new THREE.TextureLoader();
 // the background, so clicking one shows it fully sharp on the first frame. Old rooms are freed when memory gets tight.
 const texCache = new Map();                    // url -> {p: Promise<Texture>, t: Texture | null, bytes}
 let texKeep = new Set();                       // urls the current room and its neighbours need: never freed
-const TEX_BUDGET = () => (renderer && renderer.xr.isPresenting ? 600 : innerWidth <= 900 ? 300 : 900) * 1048576;
+// headsets (Quest Browser) have far less memory than a desktop even though their window is wide: treat them as light devices
+const HEADSET = /OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+const TEX_BUDGET = () => (renderer && renderer.xr.isPresenting ? 450 : HEADSET ? 300 : innerWidth <= 900 ? 300 : 900) * 1048576;
 // the sharp image for a room: 6144 px wide wherever the GPU can hold it (every recent phone, desktop and the Quest)
 const bigUrl = id => P[id].partial || maxTex() >= 6144 ? pv(id, 'hi') : pv(id, 'md');
 async function decodeImage(url, onProgress){
@@ -1140,7 +1142,7 @@ function preloadAround(id){
   const p = P[id]; if (!p) return;
   const g = groupOf(id), gi = g ? g[2].indexOf(id) : -1;
   const near = [...(p.links || []).map(l => l.to), ...(g ? [g[2][(gi + 1) % g[2].length], g[2][(gi - 1 + g[2].length) % g[2].length]] : [])];
-  const small = innerWidth <= 900 && !(renderer && renderer.xr.isPresenting);   // phones: fewer rooms in memory
+  const small = HEADSET || innerWidth <= 900;              // phones and headsets: fewer rooms in memory
   const ids = [...new Set(near)].filter(x => x !== id && P[x]).slice(0, small ? 3 : 6);
   texKeep = new Set([bigUrl(id), lo(id), ...(p.images || []).map(im => im.src), ...ids.map(bigUrl)]);
   preQ = ids.map(bigUrl).filter(u => !texReady(u));
