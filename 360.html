@@ -1681,7 +1681,7 @@ function xrFit(){
     const k = !on ? 1 : u.go ? XR_K.ring : u.isLabel ? XR_K.label : u.act ? XR_K.info : XR_K.tag;
     const p = on && u.isLabel && u.pXR ? u.pXR : (u.isLabel && u.p0 ? u.p0 : u.q0);
     // markers that point down at the floor come closer so they stay above it; their size shrinks with them, so they look the same
-    let f = 1; if (on) { v.copy(p).normalize(); f = Math.min(1, .85 * roomDist(v) / (p.length() * kh)); }   // markers stay in front of the walls
+    let f = 1; if (on) { v.copy(p).normalize(); f = Math.min(1, Math.max(.75, .85 * roomDist(v)) / (p.length() * kh)); }   // never nearer than 0.75 m   // markers stay in front of the walls
     o.position.copy(p).multiplyScalar(f); u.base = u.b0.clone().multiplyScalar(k * f); o.scale.copy(u.base);
   }
 }
