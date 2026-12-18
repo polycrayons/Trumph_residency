@@ -1408,7 +1408,7 @@ function buildHotspots(p){
 async function go(id, opts = {}){
   const p = P[id]; if (!p) return;
   current = id;
-  const mesh = makeSphere(p);
+  const mesh = makeSphere(p); mesh.userData.room = id;
   const isNight = NIGHT() && p.night;
   if (p.live && !isNight) addLive(mesh, p, id);
   if (p.fx && !isNight) fxMask(id).then(m => { if (current === id) addFx(mesh, m); }).catch(() => {});
@@ -1454,7 +1454,7 @@ function fadeIn(mesh, ms = 450){
     const k = Math.min(1, (performance.now() - start) / ms);
     mesh.material.opacity = k;
     if (k < 1) onFrame(step);
-    else { mesh.material.transparent = false; mesh.material.depthWrite = true; mesh.material.needsUpdate = true; if (old) { panoGroup.remove(old); (old.userData.videos || []).forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.geometry.dispose(); old.children.forEach(c => { c.geometry && c.geometry.dispose(); if (c.material && c.material !== old.material && c.material.dispose) c.material.dispose(); }); old.material.dispose(); } }
+    else { mesh.material.transparent = false; mesh.material.depthWrite = false; mesh.material.needsUpdate = true; if (old) { panoGroup.remove(old); (old.userData.videos || []).forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); old.geometry.dispose(); old.children.forEach(c => { c.geometry && c.geometry.dispose(); if (c.material && c.material !== old.material && c.material.dispose) c.material.dispose(); }); old.material.dispose(); } }
   })();
 }
 
@@ -1617,36 +1617,46 @@ const XR_R = 150;
 // Your real eye height above your real floor (from the headset's local-floor space; never added on top of it).
 let eyeH = null, xrFloorRef = true, xrFrames = 0;
 // ---- room-shaped screen (apartments, in VR) ----
-// A 360 photo has no depth. Shown on a ball, both eyes see every wall at one distance, so a wardrobe right beside you looks
-// as far away as the far wall, and giant. In the apartments the photo is instead shown on a simple room shape around you:
-// the floor on your real floor, a ceiling above, walls about 2.6 m away. Each pixel keeps its own direction (panoMat), so the
-// picture is not bent at all; only the depth the two eyes feel becomes that of a normal room.
-const ROOM = {wall:2.6, ceil:2.9};                            // metres: wall distance, ceiling height
-// on trial: only rooms marked "room": true in data.json (Master Bedroom 4 for now)
-const roomOn = id => !!(xrOn() && eyeH && P[id] && !P[id].partial && !P[id].fx && P[id].room === true);
-function roomDist(v){                                          // distance (m) from the eyes to the room surface along unit direction v
-  if (!roomOn(current)) return XR_R;
-  const hz = Math.hypot(v.x, v.z), tw = hz > 1e-6 ? ROOM.wall / hz : Infinity;
-  const tf = v.y < -1e-6 ? eyeH / -v.y : Infinity, tc = v.y > 1e-6 ? Math.max(.6, ROOM.ceil - eyeH) / v.y : Infinity;
+// A 360 photo has no depth. Shown on a ball, both eyes see every wall at one distance, so a door right beside you looks as
+// far away as the far wall, and giant. For a room with a traced floor edge ("wall" in data.json: the distance in metres from
+// the camera to where the floor ends, at 256 directions around the image, starting at the image's left edge) the photo is
+// shown on that room's own shape: the floor at the camera's height ("camH", the render camera, ~1.5 m) below the eyes, walls
+// where the floor ends, a ceiling above. Each pixel keeps its own direction (panoMat), so the picture is not bent at all;
+// only the depth the two eyes feel becomes the real one: near doors near, the far window far.
+const ROOM = {ceil:2.9};                                       // ceiling height above the floor (m)
+const roomOn = id => !!(xrOn() && P[id] && !P[id].partial && !P[id].fx && P[id].room === true && Array.isArray(P[id].wall));
+// distance (m) along a direction given in the panorama's own frame (the sphere geometry: image u = atan2(z, x) / 2pi)
+function roomDistLocal(dx, dy, dz, id){
+  const p = P[id], w = p.wall, n = w.length, cam = p.camH || 1.5;
+  let ph = Math.atan2(dz, dx); if (ph < 0) ph += Math.PI * 2;
+  const f = ph / (Math.PI * 2) * n, i = Math.floor(f) % n, k = f - Math.floor(f), wall = w[i] * (1 - k) + w[(i + 1) % n] * k;
+  const hz = Math.hypot(dx, dz), tw = hz > 1e-6 ? wall / hz : Infinity;
+  const tf = dy < -1e-6 ? cam / -dy : Infinity, tc = dy > 1e-6 ? Math.max(.6, ROOM.ceil - cam) / dy : Infinity;
   return Math.min(tw, tf, tc, XR_R);
 }
+// same, for a direction in the world (the sphere is turned -90 degrees: world (x, y, z) is (z, y, -x) in its own frame)
+function roomDist(v){ return roomOn(current) ? roomDistLocal(v.z, v.y, -v.x, current) : XR_R; }
 const _rv = new THREE.Vector3();
-function roomGeo(g, on){
-  const key = on ? eyeH + ':' + ROOM.wall : ''; if (g.userData.rk === key) return; g.userData.rk = key;
+function roomGeo(g, id){
+  const key = id || ''; if (g.userData.rk === key) return; g.userData.rk = key;
   const pos = g.attributes.position; if (!g.userData.p0) g.userData.p0 = pos.array.slice();
   const a = pos.array, p0 = g.userData.p0;
-  if (!on) a.set(p0);
+  if (!id) a.set(p0);
   else {
     const kp = XR_R / R;
     for (let i = 0; i < a.length; i += 3) {
       _rv.set(p0[i], p0[i + 1], p0[i + 2]); const r0 = _rv.length(); if (r0 < 1e-6) continue; _rv.divideScalar(r0);
-      const t = roomDist(_rv) / kp * (r0 / R);                // live-video patches keep their small offset in front
+      const t = roomDistLocal(_rv.x, _rv.y, _rv.z, id) / kp * (r0 / R);   // live-video patches keep their small offset in front
       a[i] = _rv.x * t; a[i + 1] = _rv.y * t; a[i + 2] = _rv.z * t;
     }
   }
   pos.needsUpdate = true; g.computeBoundingSphere();
 }
-function roomAll(off){ const on = !off && roomOn(current); panoGroup.traverse(o => { if (o.isMesh && o.geometry && o.geometry.attributes.position) roomGeo(o.geometry, on); }); }
+// each panorama gets its own room's shape (also the old one while it fades out)
+function roomAll(off){
+  for (const m of panoGroup.children) { const id = !off && m.userData.room && roomOn(m.userData.room) ? m.userData.room : '';
+    m.traverse(o => { if (o.isMesh && o.geometry && o.geometry.attributes.position) roomGeo(o.geometry, id); }); }
+}
 // In VR markers are drawn much smaller than on screen (rings ~62% smaller, names and (i) ~50-60% smaller)
 const XR_K = {ring:.38, label:.5, info:.4, tag:.5};
 function xrFit(){
@@ -1672,14 +1682,13 @@ function xrFit(){
 }
 // The panorama was photographed from one point, so in VR it must stay centred on your eyes. When it stayed fixed, turning
 // round moved your eyes ~10-20 cm (they sit in front of the neck) and the room looked bigger behind you than in front.
-// In a room-shaped room the room stays put while you move your head (it is set where your eyes are when you arrive), so near
-// things slide past far ones as in a real room: the strongest cue for how near they are. If you step more than ~35 cm away it
-// eases back around you. Everywhere else the far sphere moves with your head, as before.
+// (Off: keeping a room-shaped room fixed while the head moves made the whole house seem to slide. The room's own shape
+// now gives the depth; the panorama follows the head everywhere.)
 const roomAnchor = {id:null, p:new THREE.Vector3()};
 function xrCentre(){
   headFlat();
   let c = _hp;
-  if (roomOn(current)) {
+  if (false && roomOn(current)) {
     if (roomAnchor.id !== current) { roomAnchor.id = current; roomAnchor.p.copy(_hp); }
     const d = roomAnchor.p.distanceTo(_hp); if (d > .35) roomAnchor.p.lerp(_hp, Math.min(1, (d - .35) * .2));
     c = roomAnchor.p;
@@ -2068,7 +2077,7 @@ function loop(){
     if (eyeH === null && ++xrFrames > 20) {               // wait for a steady head pose, then read the real eye height
       headFlat(); eyeH = xrFloorRef && _hp.y > .8 && _hp.y < 2.2 ? _hp.y : 1.6; xrFit();
     }
-    if (eyeH) roomAll();                                  // shapes each room as it loads (no work once done)
+    roomAll();                                            // shapes each room as it loads (no work once done)
     xrCentre(); placeDock(); updateHands();
     let inputs = 0;
     for (const c of ctrls) {
